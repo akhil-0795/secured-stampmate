@@ -1,0 +1,91 @@
+<resources>
+    <string name="app_name">StampMate</string>
+    <string name="welcome_subtitle">Digital stamp cards for your favourite local shops.</string>
+    <string name="role_customer_prompt">I am a customer</string>
+    <string name="role_owner_prompt">I own a business</string>
+    <string name="customer_login">Customer log in</string>
+    <string name="customer_register">Create customer account</string>
+    <string name="owner_login">Owner log in</string>
+    <string name="owner_register">Register my business</string>
+    <string name="auth_role_customer">Customer</string>
+    <string name="auth_role_owner">Business owner</string>
+    <string name="auth_action_login">Log in</string>
+    <string name="auth_action_register">Create account</string>
+    <string name="auth_please_wait">Please wait...</string>
+    <string name="auth_field_name">Your name</string>
+    <string name="auth_field_email">Email</string>
+    <string name="auth_field_password">Password</string>
+    <string name="auth_preview_prompt">Testing this early version?</string>
+    <string name="auth_preview_button">Preview the screens without an account</string>
+    <string name="auth_confirm_email">Account created! Please check your email to confirm your account, then log in.</string>
+
+    <string name="tab_my_cards">My cards</string>
+    <string name="tab_shops">Shops</string>
+    <string name="tab_scan">Scan</string>
+    <string name="tab_history">History</string>
+    <string name="tab_profile">Profile</string>
+    <string name="tab_dashboard">Dashboard</string>
+    <string name="tab_requests">Requests</string>
+    <string name="tab_customers">Customers</string>
+    <string name="tab_loyalty">Loyalty</string>
+
+    <string name="cards_empty_title">No loyalty cards yet</string>
+    <string name="cards_empty_message">Scan a shop\'s QR code to start a card (Phase 3).</string>
+    <string name="cards_show_example">See an example card</string>
+    <string name="cards_hide_example">Hide example card</string>
+    <string name="cards_example_note">Example only. It is not saved and earns nothing.</string>
+    <string name="cards_example_shop">Example Tea Point</string>
+    <string name="cards_example_reward">1 free tea</string>
+    <string name="cards_add_example_stamp">Add example stamp</string>
+    <string name="cards_reset_example">Start example again</string>
+
+    <string name="shops_empty_title">No shops yet</string>
+    <string name="shops_empty_message">Participating shops will be listed here once the database is connected (Phase 2). Nearby search comes in Phase 5.</string>
+
+    <string name="scan_permission_title">Camera access needed</string>
+    <string name="scan_permission_message">The camera is used only to read a shop\'s QR code. No photos are saved.</string>
+    <string name="scan_allow_camera">Allow camera</string>
+    <string name="scan_open_settings">Open phone settings</string>
+    <string name="scan_hint">Point the camera at the shop\'s StampMate QR code.</string>
+    <string name="scan_invalid_qr">This is not a StampMate shop code.</string>
+    <string name="scan_again">Scan again</string>
+
+    <string name="history_empty_title">No history yet</string>
+    <string name="history_empty_message">Stamp requests, approvals and redeemed rewards will appear here (Phase 3).</string>
+
+    <string name="customer_preview_note">You are previewing the customer screens. No account is signed in.</string>
+    <string name="owner_preview_note">You are previewing the owner screens. No account is signed in.</string>
+    <string name="leave_preview">Leave preview</string>
+    <string name="sign_out">Sign out</string>
+
+    <string name="dashboard_intro">Figures will come from your shop\'s real records (Phase 5). Nothing is estimated.</string>
+    <string name="requests_empty_title">No pending requests</string>
+    <string name="requests_empty_message">Customer stamp requests will wait here for you to approve or reject (Phase 3).</string>
+    <string name="customers_empty_title">No customers yet</string>
+    <string name="customers_empty_message">Customers who join your loyalty programme will appear here (Phase 3).</string>
+
+    <string name="program_title">Loyalty offer</string>
+    <string name="program_loading">Loading...</string>
+    <string name="program_preview_note">Preview mode: try out an offer below. Sign in to save it.</string>
+    <string name="program_register_first">Register your business in the Profile tab first to save offers.</string>
+    <string name="program_threshold_label">Paid purchases needed</string>
+    <string name="program_reward_label">Free reward</string>
+    <string name="program_reward_error">Enter the reward.</string>
+    <string name="program_preview_shop">How customers will see it</string>
+    <string name="program_save">Save loyalty offer</string>
+    <string name="program_saving">Saving...</string>
+    <string name="program_saved_offers">Saved offers</string>
+
+    <string name="owner_profile_loading">Loading profile...</string>
+    <string name="owner_profile_title">Owner Profile</string>
+    <string name="signed_in_as">Signed in as</string>
+    <string name="register_business_title">Register your business</string>
+    <string name="business_name_label">Business name</string>
+    <string name="business_desc_label">Description (optional)</string>
+    <string name="business_address_label">Address (optional)</string>
+    <string name="register_business_button">Register business</string>
+    <string name="business_registered_msg">Business registered!</string>
+    <string name="business_name_required">Business name is required.</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_app_logo">StampMate ribbon icon</string>
+</resources>

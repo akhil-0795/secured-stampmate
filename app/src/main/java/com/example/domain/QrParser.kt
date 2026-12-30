@@ -1,0 +1,15 @@
+package com.example.domain
+
+/**
+ * A shop QR code only says WHICH shop it is: stampmate://shop/<uuid>
+ * It is public and is never proof of a purchase.
+ */
+private val SHOP_QR_REGEX = Regex(
+    "^stampmate://shop/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+    RegexOption.IGNORE_CASE,
+)
+
+fun parseShopQr(data: String): String? {
+    val match = SHOP_QR_REGEX.matchEntire(data.trim()) ?: return null
+    return match.groupValues[1].lowercase()
+}
