@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -25,12 +27,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.UserSession
-import com.example.domain.MAX_THRESHOLD
-import com.example.domain.MIN_THRESHOLD
-import com.example.domain.isValidThreshold
+import com.example.domain.formatShortTimestamp
 import com.example.ui.OwnerUiState
+import com.example.ui.components.ActivityBarChartCard
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.StampCard
+import com.example.ui.components.RetentionBreakdownCard
 import com.example.ui.components.StampMateBody
 import com.example.ui.components.StampMateButton
 import com.example.ui.components.StampMateCard
@@ -38,301 +39,308 @@ import com.example.ui.components.StampMateField
 import com.example.ui.components.StampMateScreen
 import com.example.ui.components.StampMateTitle
 
-private val DASHBOARD_STATS = listOf(
-    "Registered customers",
-    "Active customers",
-    "Repeat customers",
-    "Inactive customers",
-    "Approved stamps",
-    "Pending requests",
-    "Rewards unlocked",
-    "Rewards redeemed",
-)
-
 @Composable
-fun OwnerDashboardScreen(modifier: Modifier = Modifier) {
+fun OwnerDashboardScreen(
+    session: UserSession?,
+    ownerState: OwnerUiState,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LaunchedEffect(session?.userId) {
+        if (session != null) onRefresh()
+    }
+
+    val stats = ownerState.stats
+    val hasLiveStats = session != null && ownerState.business != null
+    val tiles = listOf(
+        "Registered customers" to if (hasLiveStats) stats.registeredCustomers.toString() else "—",
+        "Active customers" to if (hasLiveStats) stats.activeCustomers.toString() else "—",
+        "Repeat customers" to if (hasLiveStats) stats.repeatCustomers.toString() else "—",
+        "Inactive customers" to if (hasLiveStats) stats.inactiveCustomers.toString() else "—",
+        "Approved stamps" to if (hasLiveStats) stats.approvedStamps.toString() else "—",
+        "Pending requests" to if (hasLiveStats) stats.pendingRequests.toString() else "—",
+        "Rewards unlocked" to if (hasLiveStats) stats.rewardsUnlocked.toString() else "—",
+        "Rewards redeemed" to if (hasLiveStats) stats.rewardsRedeemed.toString() else "—",
+    )
+
     StampMateScreen(modifier = modifier) {
-        StampMateBody(text = stringResource(R.string.dashboard_intro), muted = true)
+        val intro = when {
+            session == null -> "Preview mode: sign in to see your shop's real records. Nothing is estimated."
+            ownerState.business == null -> "Register your business in the Profile tab to start tracking records."
+            else -> "Live figures for ${ownerState.business.name} from your shop's actual records."
+        }
+        StampMateBody(text = intro, muted = true)
+
+        if (ownerState.loading && session != null) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+        if (ownerState.error != null) {
+            StampMateCard { StampMateBody(text = ownerState.error) }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DASHBOARD_STATS.chunked(2).forEach { pair ->
+            tiles.chunked(2).forEach { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    pair.forEach { label ->
+                    pair.forEach { (label, value) ->
                         StampMateCard(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "—",
+                                text = value,
                                 style = MaterialTheme.typography.displaySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.semantics {
-                                    contentDescription = "$label: no data yet"
+                                    contentDescription = if (value == "—") "$label: no data yet" else "$label: $value"
                                 },
                             )
                             StampMateBody(text = label, muted = true)
                         }
                     }
-                    if (pair.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
+                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
+
+        if (hasLiveStats) {
+            ActivityBarChartCard(series = stats.dailyActivity)
+            RetentionBreakdownCard(
+                registered = stats.registeredCustomers,
+                active = stats.activeCustomers,
+                repeat = stats.repeatCustomers,
+                inactive = stats.inactiveCustomers,
+                inactiveDays = stats.inactiveThresholdDays,
+            )
+        }
+
+        if (session != null) {
+            StampMateButton(
+                label = "Refresh dashboard",
+                secondary = true,
+                onClick = onRefresh,
+                testTag = "refresh_dashboard_button",
+            )
+        }
     }
 }
 
 @Composable
-fun OwnerRequestsScreen(modifier: Modifier = Modifier) {
-    StampMateScreen(modifier = modifier) {
-        EmptyStateCard(
-            icon = Icons.Filled.Notifications,
-            title = stringResource(R.string.requests_empty_title),
-            message = stringResource(R.string.requests_empty_message),
-        )
-    }
-}
-
-@Composable
-fun OwnerCustomersScreen(modifier: Modifier = Modifier) {
-    StampMateScreen(modifier = modifier) {
-        EmptyStateCard(
-            icon = Icons.Filled.People,
-            title = stringResource(R.string.customers_empty_title),
-            message = stringResource(R.string.customers_empty_message),
-        )
-    }
-}
-
-@Composable
-fun OwnerProgramScreen(
+fun OwnerRequestsScreen(
     session: UserSession?,
     ownerState: OwnerUiState,
     onRefresh: () -> Unit,
-    onSaveProgram: (Int, String) -> Unit,
-    onClearMessages: () -> Unit,
+    onApprove: (String, Double?) -> Unit,
+    onReject: (String, String?) -> Unit,
+    onRedeem: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var thresholdText by rememberSaveable { mutableStateOf("4") }
-    var reward by rememberSaveable { mutableStateOf("1 free tea") }
-
-    LaunchedEffect(Unit) {
-        onRefresh()
+    LaunchedEffect(session?.userId) {
+        if (session != null) onRefresh()
     }
-
-    val count = if (thresholdText.all { it.isDigit() } && thresholdText.isNotEmpty()) {
-        thresholdText.toIntOrNull()
-    } else {
-        null
-    }
-    val thresholdValid = count != null && isValidThreshold(count)
-    val rewardValid = reward.trim().isNotEmpty()
-    val business = ownerState.business
 
     StampMateScreen(modifier = modifier) {
-        StampMateTitle(text = stringResource(R.string.program_title))
-
-        when {
-            ownerState.loading -> StampMateBody(
-                text = stringResource(R.string.program_loading),
-                muted = true,
+        if (session == null) {
+            EmptyStateCard(
+                icon = Icons.Filled.Notifications,
+                title = stringResource(R.string.requests_empty_title),
+                message = "Sign in as a business owner to approve or reject customer stamp requests.",
             )
-            session == null -> StampMateBody(
-                text = stringResource(R.string.program_preview_note),
-                muted = true,
-            )
-            business == null -> StampMateCard {
+            return@StampMateScreen
+        }
+        if (ownerState.business == null) {
+            StampMateCard {
                 StampMateBody(text = stringResource(R.string.program_register_first))
             }
-            else -> StampMateBody(
-                text = "Creating an offer for ${business.name}.",
-                muted = true,
-            )
+            return@StampMateScreen
         }
-
-        StampMateField(
-            label = stringResource(R.string.program_threshold_label),
-            value = thresholdText,
-            onValueChange = {
-                thresholdText = it
-                onClearMessages()
-            },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            error = if (thresholdValid) {
-                null
-            } else {
-                "Enter a whole number from $MIN_THRESHOLD to $MAX_THRESHOLD."
-            },
-            testTag = "program_threshold_input",
-        )
-
-        StampMateField(
-            label = stringResource(R.string.program_reward_label),
-            value = reward,
-            onValueChange = {
-                reward = it
-                onClearMessages()
-            },
-            maxLength = 60,
-            error = if (rewardValid) null else stringResource(R.string.program_reward_error),
-            testTag = "program_reward_input",
-        )
-
-        if (thresholdValid && rewardValid && count != null) {
-            StampCard(
-                shopName = business?.name ?: stringResource(R.string.program_preview_shop),
-                rewardName = reward.trim(),
-                stamps = 0,
-                threshold = count,
-            )
+        if (ownerState.loading) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
         }
-
-        if (session != null && business != null) {
-            StampMateButton(
-                label = stringResource(
-                    if (ownerState.saving) R.string.program_saving else R.string.program_save
-                ),
-                enabled = !ownerState.saving && thresholdValid && rewardValid,
-                onClick = {
-                    if (count != null && thresholdValid && rewardValid) {
-                        onSaveProgram(count, reward)
-                    }
-                },
-                testTag = "program_save_button",
-            )
-        }
-
         if (ownerState.error != null) {
             StampMateCard { StampMateBody(text = ownerState.error) }
         }
         if (ownerState.message != null) {
-            StampMateCard { StampMateBody(text = ownerState.message) }
+            StatusBadge(text = ownerState.message, positive = true)
         }
 
-        if (ownerState.programs.isNotEmpty()) {
-            StampMateTitle(text = stringResource(R.string.program_saved_offers))
-            ownerState.programs.forEach { program ->
+        StampMateTitle(text = "Pending stamp requests")
+        if (ownerState.pendingRequests.isEmpty() && !ownerState.loading) {
+            EmptyStateCard(
+                icon = Icons.Filled.Notifications,
+                title = stringResource(R.string.requests_empty_title),
+                message = "Customer stamp requests will appear here for you to verify and approve.",
+            )
+        } else {
+            ownerState.pendingRequests.forEach { req ->
+                val busy = ownerState.processingId == req.id
+                var spendInput by rememberSaveable(req.id) { mutableStateOf("") }
                 StampMateCard {
-                    StampMateBody(text = "v${program.version}: ${program.title}")
+                    StampMateBody(text = req.customerName)
+                    if (req.customerEmail.isNotBlank()) {
+                        StampMateBody(text = req.customerEmail, muted = true)
+                    }
                     StampMateBody(
-                        text = "${program.threshold} ${program.ruleType} → ${program.rewardTitle}",
+                        text = "Requested: ${formatShortTimestamp(req.createdAt)}",
                         muted = true,
+                    )
+                    if (req.ruleType == "spend") {
+                        StampMateField(
+                            label = if (req.minSpendAmount != null) {
+                                "Confirm purchase amount (min ₹${req.minSpendAmount})"
+                            } else {
+                                "Confirm purchase amount (₹)"
+                            },
+                            value = spendInput,
+                            onValueChange = { spendInput = it },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            testTag = "spend_confirm_input_${req.id}",
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        StampMateButton(
+                            label = if (busy) "..." else "Approve (+1)",
+                            enabled = !busy,
+                            onClick = {
+                                val spend = spendInput.toDoubleOrNull()
+                                onApprove(req.id, if (req.ruleType == "spend") spend else null)
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "approve_request_${req.id}",
+                        )
+                        StampMateButton(
+                            label = "Reject",
+                            secondary = true,
+                            enabled = !busy,
+                            onClick = { onReject(req.id, null) },
+                            modifier = Modifier.weight(1f),
+                            testTag = "reject_request_${req.id}",
+                        )
+                    }
+                }
+            }
+        }
+
+        if (ownerState.unlockedRewards.isNotEmpty()) {
+            StampMateTitle(text = "Rewards ready to redeem")
+            ownerState.unlockedRewards.forEach { reward ->
+                val busy = ownerState.processingId == reward.id
+                StampMateCard {
+                    StatusBadge(text = "Unlocked", positive = true)
+                    StampMateBody(text = "${reward.customerName} — ${reward.rewardTitle}")
+                    StampMateButton(
+                        label = if (busy) "Redeeming..." else "Confirm redemption",
+                        enabled = !busy,
+                        onClick = { onRedeem(reward.id) },
+                        testTag = "redeem_reward_${reward.id}",
                     )
                 }
             }
         }
+
+        StampMateButton(
+            label = "Refresh requests",
+            secondary = true,
+            onClick = onRefresh,
+            testTag = "refresh_requests_button",
+        )
     }
 }
 
 @Composable
-fun OwnerProfileScreen(
+fun OwnerCustomersScreen(
     session: UserSession?,
     ownerState: OwnerUiState,
     onRefresh: () -> Unit,
-    onRegisterBusiness: (String, String, String) -> Unit,
-    onLeavePreview: () -> Unit,
-    onSignOut: () -> Unit,
+    onSendInactiveReminders: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var name by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
-    var address by rememberSaveable { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        onRefresh()
+    LaunchedEffect(session?.userId) {
+        if (session != null) onRefresh()
     }
-
-    if (ownerState.loading && session != null) {
-        StampMateScreen(modifier = modifier) {
-            StampMateCard {
-                StampMateBody(text = stringResource(R.string.owner_profile_loading))
-            }
-        }
-        return
-    }
-
-    if (session == null) {
-        StampMateScreen(modifier = modifier) {
-            StampMateCard {
-                StampMateBody(text = stringResource(R.string.owner_preview_note))
-            }
-            StampMateButton(
-                label = stringResource(R.string.leave_preview),
-                secondary = true,
-                onClick = onLeavePreview,
-                testTag = "owner_leave_preview_button",
-            )
-        }
-        return
-    }
-
-    val business = ownerState.business
 
     StampMateScreen(modifier = modifier) {
-        StampMateTitle(text = stringResource(R.string.owner_profile_title))
-        StampMateCard {
-            StampMateBody(text = stringResource(R.string.signed_in_as), muted = true)
-            StampMateBody(text = session.email)
+        if (session == null) {
+            EmptyStateCard(
+                icon = Icons.Filled.People,
+                title = stringResource(R.string.customers_empty_title),
+                message = "Sign in to view customers participating in your loyalty programme.",
+            )
+            return@StampMateScreen
         }
-
-        if (business != null) {
-            StampMateCard {
-                StampMateTitle(text = business.name)
-                if (!business.description.isNullOrBlank()) {
-                    StampMateBody(text = business.description)
-                }
-                if (!business.address.isNullOrBlank()) {
-                    StampMateBody(text = business.address, muted = true)
-                }
-            }
-        } else {
-            StampMateTitle(text = stringResource(R.string.register_business_title))
-            StampMateField(
-                label = stringResource(R.string.business_name_label),
-                value = name,
-                onValueChange = { name = it },
-                testTag = "business_name_input",
-            )
-            StampMateField(
-                label = stringResource(R.string.business_desc_label),
-                value = description,
-                onValueChange = { description = it },
-                testTag = "business_desc_input",
-            )
-            StampMateField(
-                label = stringResource(R.string.business_address_label),
-                value = address,
-                onValueChange = { address = it },
-                testTag = "business_address_input",
-            )
-            StampMateButton(
-                label = stringResource(
-                    if (ownerState.saving) R.string.program_saving else R.string.register_business_button
-                ),
-                enabled = !ownerState.saving,
-                onClick = {
-                    onRegisterBusiness(name, description, address)
-                    if (name.trim().isNotEmpty()) {
-                        name = ""
-                        description = ""
-                        address = ""
-                    }
-                },
-                testTag = "register_business_button",
-            )
+        if (ownerState.loading) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
         }
-
         if (ownerState.error != null) {
             StampMateCard { StampMateBody(text = ownerState.error) }
         }
         if (ownerState.message != null) {
-            StampMateCard { StampMateBody(text = ownerState.message) }
+            StatusBadge(text = ownerState.message, positive = true)
         }
-
+        if (ownerState.business != null && ownerState.customers.isNotEmpty()) {
+            val days = ownerState.business.inactiveReminderDays
+            StampMateCard {
+                StampMateTitle(text = "Inactive-customer reminders")
+                StampMateBody(
+                    text = "${ownerState.stats.inactiveCustomers} customer(s) inactive for $days+ days. Customers who opted out or were reminded within 7 days are automatically skipped.",
+                    muted = true,
+                )
+                StampMateButton(
+                    label = if (ownerState.sendingReminders) "Sending reminders..." else "Send reminder to inactive customers",
+                    enabled = !ownerState.sendingReminders,
+                    onClick = { onSendInactiveReminders(days) },
+                    testTag = "send_inactive_reminders_button",
+                )
+            }
+        }
+        if (ownerState.customers.isEmpty() && !ownerState.loading) {
+            EmptyStateCard(
+                icon = Icons.Filled.People,
+                title = stringResource(R.string.customers_empty_title),
+                message = "Customers who scan your shop QR code will appear here.",
+            )
+        } else {
+            ownerState.customers.forEach { customer ->
+                StampMateCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = customer.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatusBadge(
+                            text = "${customer.activeStamps}/${customer.activeThreshold} stamps",
+                            positive = customer.unlockedRewards > 0,
+                        )
+                    }
+                    if (customer.email.isNotBlank()) {
+                        StampMateBody(text = customer.email, muted = true)
+                    }
+                    StampMateBody(
+                        text = "Total approved: ${customer.totalApprovedStamps} · Completed cycles: ${customer.completedCycles}",
+                        muted = true,
+                    )
+                    if (customer.unlockedRewards > 0) {
+                        StatusBadge(
+                            text = "${customer.unlockedRewards} reward(s) waiting to redeem",
+                            positive = true,
+                        )
+                    }
+                }
+            }
+        }
         StampMateButton(
-            label = stringResource(R.string.sign_out),
+            label = "Refresh customers",
             secondary = true,
-            onClick = onSignOut,
-            testTag = "owner_sign_out_button",
+            onClick = onRefresh,
+            testTag = "refresh_customers_button",
         )
     }
 }

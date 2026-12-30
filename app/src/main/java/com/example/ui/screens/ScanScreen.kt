@@ -24,12 +24,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +43,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.domain.parseShopQr
+import com.example.ui.CustomerUiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StampMateBody
 import com.example.ui.components.StampMateButton
@@ -52,22 +55,24 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
-private data class ScanResult(val shopId: String?)
-
 @Composable
-fun CustomerScanScreen(modifier: Modifier = Modifier) {
+fun CustomerScanScreen(
+    state: CustomerUiState,
+    onValidShopScanned: (String) -> Unit,
+    onClearScanFeedback: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var hasPermission by remember {
         mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.CAMERA,
-            ) == PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
         )
     }
     var permissionRequested by remember { mutableStateOf(false) }
     var canAskAgain by remember { mutableStateOf(true) }
-    var result by remember { mutableStateOf<ScanResult?>(null) }
+    var invalidCodeScanned by remember { mutableStateOf(false) }
+    var awaitingResult by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
 
     val launcher = rememberLauncherForActivityResult(
@@ -78,10 +83,7 @@ fun CustomerScanScreen(modifier: Modifier = Modifier) {
         if (!granted) {
             val activity = context.findActivity()
             canAskAgain = if (activity != null) {
-                ActivityCompat.shouldShowRequestPermissionRationale(
-                    activity,
-                    Manifest.permission.CAMERA,
-                )
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
             } else {
                 false
             }
@@ -126,32 +128,61 @@ fun CustomerScanScreen(modifier: Modifier = Modifier) {
         )
 
         val currentError = cameraError
-        val currentResult = result
         when {
             currentError != null -> {
                 StampMateCard {
                     StampMateBody(text = "The camera could not start: $currentError")
                 }
             }
-            currentResult != null -> {
+            state.submittingScan -> {
                 StampMateCard {
-                    val message = if (currentResult.shopId != null) {
-                        "Shop code recognised (ID ending ${currentResult.shopId.takeLast(6)}). No stamp was requested: that arrives in Phase 3."
-                    } else {
-                        stringResource(R.string.scan_invalid_qr)
-                    }
-                    StampMateBody(text = message)
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                    StampMateBody(text = "Sending stamp request...", center = true, muted = true)
+                }
+            }
+            invalidCodeScanned -> {
+                StampMateCard {
+                    StampMateBody(text = stringResource(R.string.scan_invalid_qr))
                     StampMateButton(
                         label = stringResource(R.string.scan_again),
-                        onClick = { result = null },
+                        onClick = {
+                            invalidCodeScanned = false
+                            awaitingResult = false
+                            onClearScanFeedback()
+                        },
                         testTag = "scan_again_button",
                     )
                 }
             }
-            else -> {
+            state.scanMessage != null || state.scanError != null -> {
+                StampMateCard {
+                    if (state.scanMessage != null) {
+                        StatusBadge(text = "Request update", positive = true)
+                        StampMateBody(text = state.scanMessage)
+                    }
+                    if (state.scanError != null) {
+                        StampMateBody(text = state.scanError)
+                    }
+                    StampMateButton(
+                        label = stringResource(R.string.scan_again),
+                        onClick = {
+                            awaitingResult = false
+                            onClearScanFeedback()
+                        },
+                        testTag = "scan_again_button",
+                    )
+                }
+            }
+            !awaitingResult -> {
                 QrCameraPreview(
                     onQrScanned = { rawValue ->
-                        result = ScanResult(shopId = parseShopQr(rawValue))
+                        awaitingResult = true
+                        val shopId = parseShopQr(rawValue)
+                        if (shopId != null) {
+                            onValidShopScanned(shopId)
+                        } else {
+                            invalidCodeScanned = true
+                        }
                     },
                     onError = { message ->
                         cameraError = message

@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,12 +55,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.R
+import com.example.data.CustomerPreferences
 import com.example.domain.AuthMode
 import com.example.domain.Role
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CustomerCardsScreen
 import com.example.ui.screens.CustomerDiscoverScreen
 import com.example.ui.screens.CustomerHistoryScreen
+import com.example.ui.screens.CustomerNotificationsScreen
 import com.example.ui.screens.CustomerProfileScreen
 import com.example.ui.screens.CustomerScanScreen
 import com.example.ui.screens.OwnerCustomersScreen
@@ -114,6 +118,17 @@ fun StampMateApp(viewModel: AppViewModel) {
         )
         Role.CUSTOMER -> CustomerTabsScaffold(
             state = state,
+            onRefreshShops = viewModel::refreshShops,
+            onRefreshCards = viewModel::refreshCustomerCards,
+            onRefreshHistory = viewModel::refreshCustomerHistory,
+            onRefreshNotifications = viewModel::refreshNotifications,
+            onMarkNotificationRead = viewModel::markNotificationRead,
+            onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
+            onRefreshPreferences = viewModel::refreshCustomerPreferences,
+            onUpdatePreferences = viewModel::updateCustomerPreferences,
+            onLocationUpdated = viewModel::updateUserLocation,
+            onValidShopScanned = viewModel::submitStampRequest,
+            onClearScanFeedback = viewModel::clearScanFeedback,
             onLeavePreview = viewModel::leaveRole,
             onSignOut = viewModel::signOut,
         )
@@ -121,7 +136,13 @@ fun StampMateApp(viewModel: AppViewModel) {
             state = state,
             onRefresh = viewModel::refreshOwnerData,
             onRegisterBusiness = viewModel::registerBusiness,
+            onUpdateBusiness = viewModel::updateBusinessProfile,
+            onUpdateBusinessSettings = viewModel::updateBusinessSettings,
+            onSendInactiveReminders = viewModel::sendInactiveReminders,
             onSaveProgram = viewModel::saveLoyaltyProgram,
+            onApproveRequest = viewModel::approveRequest,
+            onRejectRequest = viewModel::rejectRequest,
+            onRedeemReward = viewModel::redeemReward,
             onClearMessages = viewModel::clearOwnerMessages,
             onLeavePreview = viewModel::leaveRole,
             onSignOut = viewModel::signOut,
@@ -207,13 +228,25 @@ private fun AuthFlow(
 @Composable
 private fun CustomerTabsScaffold(
     state: AppUiState,
+    onRefreshShops: () -> Unit,
+    onRefreshCards: () -> Unit,
+    onRefreshHistory: () -> Unit,
+    onRefreshNotifications: () -> Unit,
+    onMarkNotificationRead: (String) -> Unit,
+    onMarkAllNotificationsRead: () -> Unit,
+    onRefreshPreferences: () -> Unit,
+    onUpdatePreferences: (CustomerPreferences) -> Unit,
+    onLocationUpdated: (SimpleCoordinates?) -> Unit,
+    onValidShopScanned: (String) -> Unit,
+    onClearScanFeedback: () -> Unit,
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var currentTab by rememberSaveable { mutableStateOf(CustomerTab.CARDS) }
+    var showNotifications by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = currentTab != CustomerTab.CARDS) {
-        currentTab = CustomerTab.CARDS
+    BackHandler(enabled = showNotifications || currentTab != CustomerTab.CARDS) {
+        if (showNotifications) showNotifications = false else currentTab = CustomerTab.CARDS
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -224,15 +257,60 @@ private fun CustomerTabsScaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 TopAppBar(
-                    title = { Text(text = stringResource(currentTab.labelRes)) },
+                    title = {
+                        Text(
+                            text = if (showNotifications) {
+                                stringResource(R.string.notifications_title)
+                            } else {
+                                stringResource(currentTab.labelRes)
+                            }
+                        )
+                    },
+                    navigationIcon = {
+                        if (showNotifications) {
+                            IconButton(
+                                onClick = { showNotifications = false },
+                                modifier = Modifier.testTag("notifications_back_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.cd_back),
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        if (!showNotifications) {
+                            val unread = state.customer.unreadNotificationsCount
+                            IconButton(
+                                onClick = { showNotifications = true },
+                                modifier = Modifier.testTag("customer_notifications_button"),
+                            ) {
+                                BadgedBox(
+                                    badge = {
+                                        if (unread > 0) {
+                                            Badge { Text(text = if (unread > 9) "9+" else unread.toString()) }
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Notifications,
+                                        contentDescription = stringResource(R.string.cd_notifications),
+                                    )
+                                }
+                            }
+                        }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.surface,
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+                        actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                     ),
                 )
             },
             bottomBar = {
-                if (!useRail) {
+                if (!useRail && !showNotifications) {
                     androidx.compose.foundation.layout.Column {
                         HorizontalDivider(color = MaterialTheme.extraColors.border)
                         NavigationBar(
@@ -273,7 +351,7 @@ private fun CustomerTabsScaffold(
                     .fillMaxSize()
                     .padding(innerPadding),
             ) {
-                if (useRail) {
+                if (useRail && !showNotifications) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
                     ) {
@@ -300,16 +378,48 @@ private fun CustomerTabsScaffold(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    when (currentTab) {
-                        CustomerTab.CARDS -> CustomerCardsScreen()
-                        CustomerTab.DISCOVER -> CustomerDiscoverScreen()
-                        CustomerTab.SCAN -> CustomerScanScreen()
-                        CustomerTab.HISTORY -> CustomerHistoryScreen()
-                        CustomerTab.PROFILE -> CustomerProfileScreen(
+                    if (showNotifications) {
+                        CustomerNotificationsScreen(
                             session = state.session,
-                            onLeavePreview = onLeavePreview,
-                            onSignOut = onSignOut,
+                            state = state.customer,
+                            onRefresh = onRefreshNotifications,
+                            onMarkRead = onMarkNotificationRead,
+                            onMarkAllRead = onMarkAllNotificationsRead,
+                            onBack = { showNotifications = false },
                         )
+                    } else {
+                        when (currentTab) {
+                            CustomerTab.CARDS -> CustomerCardsScreen(
+                                session = state.session,
+                                state = state.customer,
+                                onRefresh = onRefreshCards,
+                            )
+                            CustomerTab.DISCOVER -> CustomerDiscoverScreen(
+                                state = state.customer,
+                                onRefresh = onRefreshShops,
+                                onLocationUpdated = onLocationUpdated,
+                            )
+                            CustomerTab.SCAN -> CustomerScanScreen(
+                                state = state.customer,
+                                onValidShopScanned = onValidShopScanned,
+                                onClearScanFeedback = onClearScanFeedback,
+                            )
+                            CustomerTab.HISTORY -> CustomerHistoryScreen(
+                                session = state.session,
+                                state = state.customer,
+                                onRefresh = onRefreshHistory,
+                            )
+                            CustomerTab.PROFILE -> CustomerProfileScreen(
+                                session = state.session,
+                                state = state.customer,
+                                onRefreshPreferences = onRefreshPreferences,
+                                onUpdatePreferences = onUpdatePreferences,
+                                onLocationGranted = onLocationUpdated,
+                                onOpenNotifications = { showNotifications = true },
+                                onLeavePreview = onLeavePreview,
+                                onSignOut = onSignOut,
+                            )
+                        }
                     }
                 }
             }
@@ -322,8 +432,14 @@ private fun CustomerTabsScaffold(
 private fun OwnerTabsScaffold(
     state: AppUiState,
     onRefresh: () -> Unit,
-    onRegisterBusiness: (String, String, String) -> Unit,
-    onSaveProgram: (Int, String) -> Unit,
+    onRegisterBusiness: (String, String, String, String, String, String) -> Unit,
+    onUpdateBusiness: (String, String, String, String, String, String) -> Unit,
+    onUpdateBusinessSettings: (Int, Double?, Double?) -> Unit,
+    onSendInactiveReminders: (Int) -> Unit,
+    onSaveProgram: (String, Int, String, Double?) -> Unit,
+    onApproveRequest: (String, Double?) -> Unit,
+    onRejectRequest: (String, String?) -> Unit,
+    onRedeemReward: (String) -> Unit,
     onClearMessages: () -> Unit,
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
@@ -419,9 +535,25 @@ private fun OwnerTabsScaffold(
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     when (currentTab) {
-                        OwnerTab.DASHBOARD -> OwnerDashboardScreen()
-                        OwnerTab.REQUESTS -> OwnerRequestsScreen()
-                        OwnerTab.CUSTOMERS -> OwnerCustomersScreen()
+                        OwnerTab.DASHBOARD -> OwnerDashboardScreen(
+                            session = state.session,
+                            ownerState = state.owner,
+                            onRefresh = onRefresh,
+                        )
+                        OwnerTab.REQUESTS -> OwnerRequestsScreen(
+                            session = state.session,
+                            ownerState = state.owner,
+                            onRefresh = onRefresh,
+                            onApprove = onApproveRequest,
+                            onReject = onRejectRequest,
+                            onRedeem = onRedeemReward,
+                        )
+                        OwnerTab.CUSTOMERS -> OwnerCustomersScreen(
+                            session = state.session,
+                            ownerState = state.owner,
+                            onRefresh = onRefresh,
+                            onSendInactiveReminders = onSendInactiveReminders,
+                        )
                         OwnerTab.PROGRAM -> OwnerProgramScreen(
                             session = state.session,
                             ownerState = state.owner,
@@ -434,6 +566,8 @@ private fun OwnerTabsScaffold(
                             ownerState = state.owner,
                             onRefresh = onRefresh,
                             onRegisterBusiness = onRegisterBusiness,
+                            onUpdateBusiness = onUpdateBusiness,
+                            onUpdateBusinessSettings = onUpdateBusinessSettings,
                             onLeavePreview = onLeavePreview,
                             onSignOut = onSignOut,
                         )

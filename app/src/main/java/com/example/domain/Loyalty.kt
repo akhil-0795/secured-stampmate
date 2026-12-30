@@ -1,6 +1,6 @@
 package com.example.domain
 
-/** Pure loyalty rules used to draw cards. The server (Phase 3) will be the only thing that changes balances. */
+/** Pure loyalty rules used to draw cards and format offers. */
 const val MIN_THRESHOLD = 1
 const val MAX_THRESHOLD = 30
 
@@ -30,4 +30,36 @@ fun cardProgress(approvedStamps: Int, threshold: Int): CardProgress {
         remaining = threshold - filled,
         rewardReady = filled == threshold,
     )
+}
+
+fun formatOfferTitle(
+    ruleType: String,
+    threshold: Int,
+    rewardTitle: String,
+    minSpendAmount: Double? = null,
+): String {
+    val cleanReward = rewardTitle.trim()
+    return if (ruleType == "spend" && minSpendAmount != null && minSpendAmount > 0) {
+        val spendLabel = if (minSpendAmount % 1.0 == 0.0) {
+            minSpendAmount.toInt().toString()
+        } else {
+            "%.2f".format(minSpendAmount)
+        }
+        "Spend ₹$spendLabel per stamp × $threshold → $cleanReward"
+    } else {
+        "Buy $threshold, get $cleanReward"
+    }
+}
+
+fun buildShopQrUri(businessId: String): String =
+    "stampmate://shop/${businessId.trim().lowercase()}"
+
+fun formatShortTimestamp(isoTimestamp: String): String {
+    if (isoTimestamp.isBlank()) return ""
+    return isoTimestamp
+        .replace('T', ' ')
+        .substringBefore('.')
+        .substringBefore('+')
+        .trimEnd('Z')
+        .take(16)
 }

@@ -18,7 +18,7 @@ import java.net.URLEncoder
 class SupabaseException(message: String) : Exception(message)
 
 /**
- * Lightweight Supabase REST client mirroring src/lib/auth.ts and src/lib/business.ts.
+ * Lightweight, hardened Supabase REST client for Auth, business setup, and loyalty APIs.
  * Credentials are read from BuildConfig via the Secrets Gradle Plugin (.env / .env.example).
  */
 class SupabaseClient(context: Context) {
@@ -41,13 +41,9 @@ class SupabaseClient(context: Context) {
 
     fun getCurrentSession(): UserSession? = sessionStore.load()
 
-    private fun saveSession(session: UserSession) {
-        sessionStore.save(session)
-    }
+    private fun saveSession(session: UserSession) = sessionStore.save(session)
 
-    fun clearSession() {
-        sessionStore.clear()
-    }
+    fun clearSession() = sessionStore.clear()
 
     suspend fun signUpWithEmail(
         email: String,
@@ -60,14 +56,8 @@ class SupabaseClient(context: Context) {
             put("password", password)
             put("data", JSONObject().apply { put("full_name", fullName.trim()) })
         }
-        val response = request(
-            method = "POST",
-            path = "/auth/v1/signup",
-            jsonBody = body.toString(),
-            accessToken = null,
-        )
-        val obj = JSONObject(response)
-        val session = parseSession(obj, email.trim())
+        val response = request("POST", "/auth/v1/signup", body.toString(), accessToken = null)
+        val session = parseSession(JSONObject(response), email.trim())
         if (session != null) saveSession(session)
         SignUpResult(session = session)
     }
@@ -81,14 +71,8 @@ class SupabaseClient(context: Context) {
             put("email", email.trim())
             put("password", password)
         }
-        val response = request(
-            method = "POST",
-            path = "/auth/v1/token?grant_type=password",
-            jsonBody = body.toString(),
-            accessToken = null,
-        )
-        val obj = JSONObject(response)
-        val session = parseSession(obj, email.trim())
+        val response = request("POST", "/auth/v1/token?grant_type=password", body.toString(), accessToken = null)
+        val session = parseSession(JSONObject(response), email.trim())
             ?: throw SupabaseException("Sign in did not return a session.")
         saveSession(session)
         session
@@ -98,12 +82,7 @@ class SupabaseClient(context: Context) {
         val token = getCurrentSession()?.accessToken
         try {
             if (isConfigured && token != null) {
-                request(
-                    method = "POST",
-                    path = "/auth/v1/logout",
-                    jsonBody = null,
-                    accessToken = token,
-                )
+                request("POST", "/auth/v1/logout", null, accessToken = token)
             }
         } finally {
             clearSession()
@@ -114,44 +93,73 @@ class SupabaseClient(context: Context) {
         name: String,
         description: String?,
         address: String?,
+        category: String = "Cafe",
+        phone: String? = null,
+        operatingHours: String? = null,
     ): String = withContext(Dispatchers.IO) {
         val session = requireSession()
         val body = JSONObject().apply {
             put("p_name", name)
             put("p_description", description ?: JSONObject.NULL)
             put("p_address", address ?: JSONObject.NULL)
+            put("p_category", category)
+            put("p_phone", phone ?: JSONObject.NULL)
+            put("p_operating_hours", operatingHours ?: JSONObject.NULL)
         }
-        val response = request(
-            method = "POST",
-            path = "/rest/v1/rpc/register_business",
-            jsonBody = body.toString(),
-            accessToken = session.accessToken,
-        )
+        val response = request("POST", "/rest/v1/rpc/register_business", body.toString(), session.accessToken)
         response.trim().trim('"')
+    }
+
+    suspend fun updateBusinessProfile(
+        businessId: String,
+        name: String,
+        description: String?,
+        address: String?,
+        category: String,
+        phone: String?,
+        operatingHours: String?,
+    ) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val body = JSONObject().apply {
+            put("name", name)
+            put("description", description ?: JSONObject.NULL)
+            put("address", address ?: JSONObject.NULL)
+            put("category", category)
+            put("phone", phone ?: JSONObject.NULL)
+            put("operating_hours", operatingHours ?: JSONObject.NULL)
+        }
+        val encodedId = encodeParam(businessId)
+        request("PATCH", "/rest/v1/businesses?id=eq.$encodedId", body.toString(), session.accessToken)
+    }
+
+    suspend fun updateBusinessSettings(
+        businessId: String,
+        inactiveReminderDays: Int,
+        latitude: Double? = null,
+        longitude: Double? = null,
+    ) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val safeDays = inactiveReminderDays.coerceIn(1, 180)
+        val body = JSONObject().apply {
+            put("inactive_reminder_days", safeDays)
+            if (latitude != null && longitude != null) {
+                put("latitude", latitude)
+                put("longitude", longitude)
+            }
+        }
+        val encodedId = encodeParam(businessId)
+        request("PATCH", "/rest/v1/businesses?id=eq.$encodedId", body.toString(), session.accessToken)
     }
 
     suspend fun getMyBusinesses(): List<BusinessInfo> = withContext(Dispatchers.IO) {
         val session = requireSession()
-        val response = request(
-            method = "GET",
-            path = "/rest/v1/business_members?select=role,businesses(id,name,description,address,created_at)",
-            jsonBody = null,
-            accessToken = session.accessToken,
-        )
+        val path = "/rest/v1/business_members?select=role,businesses(id,name,description,address,category,phone,operating_hours,latitude,longitude,inactive_reminder_days,created_at)"
+        val response = request("GET", path, null, session.accessToken)
         val array = JSONArray(response)
         buildList {
             for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                val biz = item.optJSONObject("businesses") ?: continue
-                add(
-                    BusinessInfo(
-                        id = biz.getString("id"),
-                        name = biz.getString("name"),
-                        description = biz.optString("description").takeIf { !biz.isNull("description") && it.isNotEmpty() },
-                        address = biz.optString("address").takeIf { !biz.isNull("address") && it.isNotEmpty() },
-                        createdAt = biz.optString("created_at", ""),
-                    )
-                )
+                val biz = array.optJSONObject(i)?.optJSONObject("businesses") ?: continue
+                add(parseBusiness(biz))
             }
         }
     }
@@ -163,6 +171,7 @@ class SupabaseClient(context: Context) {
         ruleType: String = "stamps",
         threshold: Int,
         rewardTitle: String,
+        minSpendAmount: Double? = null,
     ): LoyaltyProgramRow = withContext(Dispatchers.IO) {
         val session = requireSession()
         if (!isValidThreshold(threshold)) {
@@ -174,6 +183,7 @@ class SupabaseClient(context: Context) {
             put("title", title)
             put("rule_type", ruleType)
             put("threshold", threshold)
+            put("min_spend_amount", if (ruleType == "spend" && minSpendAmount != null) minSpendAmount else JSONObject.NULL)
             put("reward_title", rewardTitle)
             put("is_active", true)
         }
@@ -188,34 +198,51 @@ class SupabaseClient(context: Context) {
         if (array.length() == 0) {
             throw SupabaseException("Offer was not returned by the server.")
         }
-        val obj = array.getJSONObject(0)
-        parseProgram(obj)
+        parseProgram(array.getJSONObject(0))
     }
 
     suspend fun getBusinessPrograms(businessId: String): List<LoyaltyProgramRow> =
         withContext(Dispatchers.IO) {
             val session = requireSession()
-            val encodedId = URLEncoder.encode(businessId, "UTF-8")
+            val encodedId = encodeParam(businessId)
             val response = request(
-                method = "GET",
-                path = "/rest/v1/loyalty_programs?business_id=eq.$encodedId&order=version.desc",
-                jsonBody = null,
-                accessToken = session.accessToken,
+                "GET",
+                "/rest/v1/loyalty_programs?business_id=eq.$encodedId&order=version.desc",
+                null,
+                session.accessToken,
             )
             val array = JSONArray(response)
             buildList {
-                for (i in 0 until array.length()) {
-                    add(parseProgram(array.getJSONObject(i)))
-                }
+                for (i in 0 until array.length()) add(parseProgram(array.getJSONObject(i)))
             }
         }
 
-    private fun parseProgram(obj: JSONObject): LoyaltyProgramRow = LoyaltyProgramRow(
+    internal fun parseBusiness(biz: JSONObject): BusinessInfo = BusinessInfo(
+        id = biz.getString("id"),
+        name = biz.getString("name"),
+        description = biz.optNullableString("description"),
+        address = biz.optNullableString("address"),
+        category = biz.optString("category", "Cafe").ifBlank { "Cafe" },
+        phone = biz.optNullableString("phone"),
+        operatingHours = biz.optNullableString("operating_hours"),
+        latitude = biz.optNullableDouble("latitude"),
+        longitude = biz.optNullableDouble("longitude"),
+        inactiveReminderDays = biz.optInt("inactive_reminder_days", 15).coerceIn(1, 180),
+        createdAt = biz.optString("created_at", ""),
+    )
+
+    internal fun parseProgram(obj: JSONObject): LoyaltyProgramRow = LoyaltyProgramRow(
         id = obj.getString("id"),
+        businessId = obj.optString("business_id", ""),
         version = obj.getInt("version"),
         title = obj.getString("title"),
         ruleType = obj.optString("rule_type", "stamps"),
         threshold = obj.getInt("threshold"),
+        minSpendAmount = if (obj.has("min_spend_amount") && !obj.isNull("min_spend_amount")) {
+            obj.optDouble("min_spend_amount").takeIf { !it.isNaN() }
+        } else {
+            null
+        },
         rewardTitle = obj.getString("reward_title"),
         isActive = obj.optBoolean("is_active", true),
         createdAt = obj.optString("created_at", ""),
@@ -229,7 +256,9 @@ class SupabaseClient(context: Context) {
         return UserSession(accessToken = accessToken, userId = userId, email = email)
     }
 
-    private fun ensureConfigured() {
+    internal fun encodeParam(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    internal fun ensureConfigured() {
         if (anonKey.startsWith(SECRET_KEY_PREFIX)) {
             throw SupabaseException(
                 "Refusing to run with a secret server key in the app. Use your Supabase publishable key instead."
@@ -242,25 +271,23 @@ class SupabaseClient(context: Context) {
         }
     }
 
-    private fun isValidHttpsBaseUrl(value: String): Boolean {
-        return try {
-            val uri = URI(value)
-            uri.scheme.equals("https", ignoreCase = true) &&
-                !uri.host.isNullOrBlank() &&
-                uri.userInfo == null &&
-                uri.query == null &&
-                uri.fragment == null
-        } catch (_: Exception) {
-            false
-        }
+    private fun isValidHttpsBaseUrl(value: String): Boolean = try {
+        val uri = URI(value)
+        uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() &&
+            uri.userInfo == null &&
+            uri.query == null &&
+            uri.fragment == null
+    } catch (_: Exception) {
+        false
     }
 
-    private fun requireSession(): UserSession {
+    internal fun requireSession(): UserSession {
         ensureConfigured()
         return getCurrentSession() ?: throw SupabaseException("Please sign in first.")
     }
 
-    private fun request(
+    internal fun request(
         method: String,
         path: String,
         jsonBody: String?,
@@ -280,23 +307,17 @@ class SupabaseClient(context: Context) {
                 setRequestProperty("Authorization", "Bearer $anonKey")
             }
             extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
-            if (jsonBody != null) {
-                doOutput = true
-            }
+            if (jsonBody != null) doOutput = true
         }
 
         return try {
             if (jsonBody != null) {
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                    writer.write(jsonBody)
-                }
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.let {
-                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader ->
-                    reader.readText()
-                }
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { r -> r.readText() }
             }.orEmpty()
 
             if (code !in 200..299) {
@@ -312,16 +333,14 @@ class SupabaseClient(context: Context) {
         }
     }
 
-    private fun extractErrorMessage(body: String, statusCode: Int): String {
-        return try {
-            val obj = JSONObject(body)
-            obj.optString("error_description")
-                .ifEmpty { obj.optString("msg") }
-                .ifEmpty { obj.optString("message") }
-                .ifEmpty { "Request failed ($statusCode)." }
-        } catch (_: Exception) {
-            "Request failed ($statusCode)."
-        }
+    private fun extractErrorMessage(body: String, statusCode: Int): String = try {
+        val obj = JSONObject(body)
+        obj.optString("error_description")
+            .ifEmpty { obj.optString("msg") }
+            .ifEmpty { obj.optString("message") }
+            .ifEmpty { "Request failed ($statusCode)." }
+    } catch (_: Exception) {
+        "Request failed ($statusCode)."
     }
 
     private companion object {
@@ -330,3 +349,9 @@ class SupabaseClient(context: Context) {
         const val SECRET_KEY_PREFIX = "sb_secret_"
     }
 }
+
+internal fun JSONObject.optNullableString(key: String): String? =
+    if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotBlank() } else null
+
+internal fun JSONObject.optNullableDouble(key: String): Double? =
+    if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() && !it.isInfinite() } else null

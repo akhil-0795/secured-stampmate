@@ -30,7 +30,7 @@
     <string name="tab_loyalty">Loyalty</string>
 
     <string name="cards_empty_title">No loyalty cards yet</string>
-    <string name="cards_empty_message">Scan a shop\'s QR code to start a card (Phase 3).</string>
+    <string name="cards_empty_message">Scan a shop\'s QR code to start a card.</string>
     <string name="cards_show_example">See an example card</string>
     <string name="cards_hide_example">Hide example card</string>
     <string name="cards_example_note">Example only. It is not saved and earns nothing.</string>
@@ -40,7 +40,7 @@
     <string name="cards_reset_example">Start example again</string>
 
     <string name="shops_empty_title">No shops yet</string>
-    <string name="shops_empty_message">Participating shops will be listed here once the database is connected (Phase 2). Nearby search comes in Phase 5.</string>
+    <string name="shops_empty_message">Participating shops will appear here as owners register their businesses.</string>
 
     <string name="scan_permission_title">Camera access needed</string>
     <string name="scan_permission_message">The camera is used only to read a shop\'s QR code. No photos are saved.</string>
@@ -51,18 +51,18 @@
     <string name="scan_again">Scan again</string>
 
     <string name="history_empty_title">No history yet</string>
-    <string name="history_empty_message">Stamp requests, approvals and redeemed rewards will appear here (Phase 3).</string>
+    <string name="history_empty_message">Stamp requests, approvals and redeemed rewards will appear here.</string>
 
     <string name="customer_preview_note">You are previewing the customer screens. No account is signed in.</string>
     <string name="owner_preview_note">You are previewing the owner screens. No account is signed in.</string>
     <string name="leave_preview">Leave preview</string>
     <string name="sign_out">Sign out</string>
 
-    <string name="dashboard_intro">Figures will come from your shop\'s real records (Phase 5). Nothing is estimated.</string>
+    <string name="dashboard_intro">Figures come from your shop\'s real records. Nothing is estimated.</string>
     <string name="requests_empty_title">No pending requests</string>
-    <string name="requests_empty_message">Customer stamp requests will wait here for you to approve or reject (Phase 3).</string>
+    <string name="requests_empty_message">Customer stamp requests will wait here for you to approve or reject.</string>
     <string name="customers_empty_title">No customers yet</string>
-    <string name="customers_empty_message">Customers who join your loyalty programme will appear here (Phase 3).</string>
+    <string name="customers_empty_message">Customers who join your loyalty programme will appear here.</string>
 
     <string name="program_title">Loyalty offer</string>
     <string name="program_loading">Loading...</string>
@@ -87,5 +87,7 @@
     <string name="business_registered_msg">Business registered!</string>
     <string name="business_name_required">Business name is required.</string>
     <string name="cd_back">Back</string>
+    <string name="cd_notifications">Notifications</string>
+    <string name="notifications_title">Notifications</string>
     <string name="cd_app_logo">StampMate ribbon icon</string>
 </resources>
