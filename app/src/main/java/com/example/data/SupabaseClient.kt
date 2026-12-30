@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.BuildConfig
+import com.example.domain.isValidThreshold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -10,6 +11,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 
@@ -21,7 +23,7 @@ class SupabaseException(message: String) : Exception(message)
  */
 class SupabaseClient(context: Context) {
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val sessionStore = EncryptedSessionStore(context)
 
     private val baseUrl: String
         get() = BuildConfig.SUPABASE_URL.trim().trimEnd('/')
@@ -30,28 +32,21 @@ class SupabaseClient(context: Context) {
         get() = BuildConfig.SUPABASE_ANON_KEY.trim()
 
     val isConfigured: Boolean
-        get() = baseUrl.startsWith("https://") &&
-            baseUrl != PLACEHOLDER_URL &&
-            anonKey.isNotEmpty() &&
-            anonKey != PLACEHOLDER_KEY
+        get() {
+            if (!isValidHttpsBaseUrl(baseUrl) || baseUrl == PLACEHOLDER_URL) return false
+            if (anonKey.isEmpty() || anonKey == PLACEHOLDER_KEY) return false
+            if (anonKey.startsWith(SECRET_KEY_PREFIX)) return false
+            return true
+        }
 
-    fun getCurrentSession(): UserSession? {
-        val token = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return null
-        val userId = prefs.getString(KEY_USER_ID, null) ?: return null
-        val email = prefs.getString(KEY_EMAIL, null) ?: "Signed-in user"
-        return if (token.isNotEmpty()) UserSession(token, userId, email) else null
-    }
+    fun getCurrentSession(): UserSession? = sessionStore.load()
 
     private fun saveSession(session: UserSession) {
-        prefs.edit()
-            .putString(KEY_ACCESS_TOKEN, session.accessToken)
-            .putString(KEY_USER_ID, session.userId)
-            .putString(KEY_EMAIL, session.email)
-            .apply()
+        sessionStore.save(session)
     }
 
     fun clearSession() {
-        prefs.edit().clear().apply()
+        sessionStore.clear()
     }
 
     suspend fun signUpWithEmail(
@@ -170,6 +165,9 @@ class SupabaseClient(context: Context) {
         rewardTitle: String,
     ): LoyaltyProgramRow = withContext(Dispatchers.IO) {
         val session = requireSession()
+        if (!isValidThreshold(threshold)) {
+            throw SupabaseException("Threshold must be a whole number from 1 to 30.")
+        }
         val body = JSONObject().apply {
             put("business_id", businessId)
             put("version", version)
@@ -232,10 +230,28 @@ class SupabaseClient(context: Context) {
     }
 
     private fun ensureConfigured() {
+        if (anonKey.startsWith(SECRET_KEY_PREFIX)) {
+            throw SupabaseException(
+                "Refusing to run with a secret server key in the app. Use your Supabase publishable key instead."
+            )
+        }
         if (!isConfigured) {
             throw SupabaseException(
                 "Supabase is not configured yet. Add SUPABASE_URL and SUPABASE_ANON_KEY in AI Studio Secrets, or use Preview mode below."
             )
+        }
+    }
+
+    private fun isValidHttpsBaseUrl(value: String): Boolean {
+        return try {
+            val uri = URI(value)
+            uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() &&
+                uri.userInfo == null &&
+                uri.query == null &&
+                uri.fragment == null
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -255,11 +271,12 @@ class SupabaseClient(context: Context) {
             requestMethod = method
             connectTimeout = 15_000
             readTimeout = 15_000
+            instanceFollowRedirects = false
             setRequestProperty("apikey", anonKey)
             setRequestProperty("Content-Type", "application/json")
             if (accessToken != null) {
                 setRequestProperty("Authorization", "Bearer $accessToken")
-            } else {
+            } else if (!anonKey.startsWith("sb_publishable_")) {
                 setRequestProperty("Authorization", "Bearer $anonKey")
             }
             extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
@@ -283,6 +300,10 @@ class SupabaseClient(context: Context) {
             }.orEmpty()
 
             if (code !in 200..299) {
+                if (code == HttpURLConnection.HTTP_UNAUTHORIZED && accessToken != null) {
+                    clearSession()
+                    throw SupabaseException("Session expired. Please sign in again.")
+                }
                 throw SupabaseException(extractErrorMessage(body, code))
             }
             body
@@ -299,16 +320,13 @@ class SupabaseClient(context: Context) {
                 .ifEmpty { obj.optString("message") }
                 .ifEmpty { "Request failed ($statusCode)." }
         } catch (_: Exception) {
-            if (body.isNotBlank()) body.take(200) else "Request failed ($statusCode)."
+            "Request failed ($statusCode)."
         }
     }
 
     private companion object {
-        const val PREFS_NAME = "stampmate_session"
-        const val KEY_ACCESS_TOKEN = "access_token"
-        const val KEY_USER_ID = "user_id"
-        const val KEY_EMAIL = "email"
         const val PLACEHOLDER_URL = "https://your-project.supabase.co"
         const val PLACEHOLDER_KEY = "YOUR_SUPABASE_ANON_KEY"
+        const val SECRET_KEY_PREFIX = "sb_secret_"
     }
 }

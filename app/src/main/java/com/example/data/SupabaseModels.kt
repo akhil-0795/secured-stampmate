@@ -4,7 +4,9 @@ data class UserSession(
     val accessToken: String,
     val userId: String,
     val email: String,
-)
+) {
+    override fun toString(): String = "UserSession(userId=$userId, email=$email, accessToken=***)"
+}
 
 data class SignUpResult(
     val session: UserSession?,
