@@ -18,8 +18,9 @@ data class UserSession(
     val accessToken: String,
     val userId: String,
     val email: String,
+    val refreshToken: String = "",
 ) {
-    override fun toString(): String = "UserSession(userId=$userId, email=$email, accessToken=***)"
+    override fun toString(): String = "UserSession(userId=$userId, email=$email, accessToken=***, refreshToken=***)"
 }
 
 data class SignUpResult(
@@ -37,6 +38,8 @@ data class BusinessInfo(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val inactiveReminderDays: Int = 15,
+    val requestCooldownMinutes: Int = 15,
+    val referralBonusEnabled: Boolean = true,
     val createdAt: String = "",
 )
 
@@ -114,6 +117,19 @@ data class StampTransactionRow(
     val createdAt: String = "",
 )
 
+data class RecentApprovalRow(
+    val transactionId: String,
+    val businessId: String,
+    val loyaltyCardId: String,
+    val customerId: String,
+    val customerName: String = "Customer",
+    val customerEmail: String = "",
+    val stampsGranted: Int = 1,
+    val isReversed: Boolean = false,
+    val cardCompleted: Boolean = false,
+    val createdAt: String = "",
+)
+
 data class HistoryEvent(
     val id: String,
     val businessName: String,
@@ -161,6 +177,9 @@ data class ApproveRequestResult(
     val stampCount: Int,
     val threshold: Int,
     val rewardUnlocked: Boolean,
+    val stampsGranted: Int = 1,
+    val referralBonusAwarded: Boolean = false,
+    val referralStatus: String = "none",
 )
 
 data class CustomerPreferences(
@@ -187,3 +206,128 @@ data class ReminderResult(
     val skipped: Int,
     val inactiveDays: Int,
 )
+
+data class CustomerStreakRow(
+    val id: String,
+    val businessId: String,
+    val businessName: String = "Shop",
+    val customerId: String,
+    val currentStreak: Int = 0,
+    val longestStreak: Int = 0,
+    val restorableStreak: Int = 0,
+    val freeRestoresRemaining: Int = 3,
+    val lastApprovedAt: String? = null,
+    val hasPendingRequest: Boolean = false,
+    val serverActiveStreak: Int? = null,
+    val serverRestorableStreak: Int? = null,
+    val serverIsExpired: Boolean? = null,
+    val serverRemainingSeconds: Int? = null,
+    val fetchedAtMillis: Long? = null,
+)
+
+data class StreakRequestRow(
+    val id: String,
+    val businessId: String,
+    val customerId: String,
+    val customerName: String = "Customer",
+    val customerEmail: String = "",
+    val status: String = "pending",
+    val createdAt: String = "",
+)
+
+data class ShopOfferRow(
+    val id: String,
+    val businessId: String,
+    val businessName: String = "Shop",
+    val offerType: String = "offer", // "offer" | "festival"
+    val title: String,
+    val badgeText: String? = null,
+    val description: String? = null,
+    val validUntil: String? = null,
+    val isActive: Boolean = true,
+    val createdAt: String = "",
+) {
+    val isFestival: Boolean get() = offerType == "festival"
+}
+
+data class ShopMembership(
+    val businessId: String,
+    val businessName: String,
+    val role: String, // "owner" | "cashier" | "staff"
+    val isActive: Boolean = true,
+    val displayName: String? = null,
+    val createdAt: String = "",
+)
+
+data class ShopStaffMember(
+    val id: String,
+    val businessId: String,
+    val userId: String,
+    val email: String,
+    val fullName: String,
+    val displayName: String? = null,
+    val role: String = "cashier",
+    val isActive: Boolean = true,
+    val createdAt: String = "",
+) {
+    val labelName: String
+        get() = displayName?.takeIf { it.isNotBlank() }
+            ?: fullName.takeIf { it.isNotBlank() }
+            ?: email.substringBefore("@").ifBlank { "Cashier" }
+}
+
+data class QrCustomerPreview(
+    val customerId: String,
+    val customerName: String,
+    val maskedEmail: String = "",
+    val businessId: String,
+    val businessName: String = "",
+    val hasActiveProgram: Boolean = true,
+    val ruleType: String = "stamps",
+    val minSpendAmount: Double? = null,
+    val stampCount: Int = 0,
+    val threshold: Int = 1,
+    val rewardTitle: String = "",
+    val cardStatus: String = "new",
+    val rewardUnlocked: Boolean = false,
+    val cooldownMinutes: Int = 15,
+    val cooldownRemainingSeconds: Int = 0,
+    val inCooldown: Boolean = false,
+    val callerIsOwner: Boolean = false,
+)
+
+data class QrStampResult(
+    val requestId: String,
+    val transactionId: String = "",
+    val stampsGranted: Int = 1,
+    val stampCount: Int = 0,
+    val threshold: Int = 1,
+    val rewardUnlocked: Boolean = false,
+    val rewardTitle: String = "",
+    val currentStreak: Int = 1,
+    val oneStampAway: Boolean = false,
+    val cooldownOverridden: Boolean = false,
+    val referralBonusAwarded: Boolean = false,
+    val referralStatus: String = "none",
+    val duplicate: Boolean = false,
+)
+
+data class ReferralSummary(
+    val referralCode: String = "",
+    val businessId: String? = null,
+    val businessName: String = "",
+    val shopReferralsEnabled: Boolean = true,
+    val monthlyCap: Int = 4,
+    val monthlyRewardedCount: Int = 0,
+    val pendingCount: Int = 0,
+    val rewardedCount: Int = 0,
+    val cappedCount: Int = 0,
+    val bonusStampsEarned: Int = 0,
+    val hasAppliedCode: Boolean = false,
+    val appliedCode: String? = null,
+    val appliedStatus: String? = null,
+    val appliedRewardedAt: String? = null,
+    val hasCompletedFirstStamp: Boolean = false,
+    val canApplyCode: Boolean = false,
+)
+

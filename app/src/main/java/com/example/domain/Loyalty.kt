@@ -63,3 +63,47 @@ fun formatShortTimestamp(isoTimestamp: String): String {
         .trimEnd('Z')
         .take(16)
 }
+
+fun isOneStampAway(
+    approvedStamps: Int,
+    threshold: Int,
+    isRewardUnlocked: Boolean = false,
+): Boolean {
+    if (isRewardUnlocked || !isValidThreshold(threshold) || approvedStamps < 0) return false
+    return (threshold - approvedStamps) == 1
+}
+
+fun oneStampAwayMessage(rewardTitle: String): String {
+    val cleanReward = rewardTitle.trim().ifBlank { "your reward" }
+    return "Just 1 stamp away! Your next visit unlocks $cleanReward \uD83C\uDF89"
+}
+
+/**
+ * Computes remaining cooldown seconds strictly guarding against negative elapsed
+ * deltas (e.g., if a device clock is rolled back after a stamp).
+ */
+fun evaluateCooldownRemainingSeconds(
+    lastApprovedEpochMs: Long?,
+    cooldownMinutes: Int,
+    nowEpochMs: Long,
+): Int {
+    if (lastApprovedEpochMs == null || cooldownMinutes <= 0) return 0
+    val windowMs = cooldownMinutes.coerceAtMost(1440) * 60_000L
+    val elapsedMs = (nowEpochMs - lastApprovedEpochMs).coerceAtLeast(0L)
+    val remainingMs = windowMs - elapsedMs
+    if (remainingMs <= 0L) return 0
+    return ((remainingMs + 999L) / 1000L).toInt()
+}
+
+fun formatCooldownWait(remainingSeconds: Int): String {
+    if (remainingSeconds <= 0) return "Ready"
+    val totalMinutes = (remainingSeconds + 59) / 60
+    return if (totalMinutes >= 60) {
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        if (mins == 0) "${hours}h left" else "${hours}h ${mins}m left"
+    } else {
+        "${totalMinutes} min left"
+    }
+}
+

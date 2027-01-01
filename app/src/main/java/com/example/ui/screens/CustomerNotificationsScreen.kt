@@ -8,27 +8,31 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsNone
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -39,13 +43,15 @@ import com.example.ui.CustomerUiState
 import com.example.ui.LocalNotificationHelper
 import com.example.ui.SimpleCoordinates
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ShimmerCardSkeleton
 import com.example.ui.components.StampMateBody
 import com.example.ui.components.StampMateButton
 import com.example.ui.components.StampMateCard
 import com.example.ui.components.StampMateScreen
-import com.example.ui.components.StampMateTitle
+import com.example.ui.components.StampMateSectionLabel
 import com.example.ui.hasCoarseLocationPermission
 import com.example.ui.readApproximateLocation
+import com.example.ui.theme.extraColors
 
 @Composable
 fun CustomerNotificationsScreen(
@@ -59,11 +65,11 @@ fun CustomerNotificationsScreen(
 ) {
     BackHandler { onBack() }
 
-    LaunchedEffect(session?.userId) {
-        if (session != null) onRefresh()
-    }
-
-    StampMateScreen(modifier = modifier) {
+    StampMateScreen(
+        modifier = modifier,
+        isRefreshing = session != null && state.loadingNotifications && state.notifications.isNotEmpty(),
+        onRefresh = if (session != null) onRefresh else null,
+    ) {
         if (session == null) {
             EmptyStateCard(
                 icon = Icons.Filled.NotificationsNone,
@@ -77,13 +83,14 @@ fun CustomerNotificationsScreen(
             StampMateButton(
                 label = "Mark all read (${state.unreadNotificationsCount})",
                 secondary = true,
+                leadingIcon = Icons.Filled.DoneAll,
                 onClick = onMarkAllRead,
                 testTag = "mark_all_notifications_read_button",
             )
         }
 
-        if (state.loadingNotifications) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (state.loadingNotifications && state.notifications.isEmpty()) {
+            ShimmerCardSkeleton(count = 3)
         }
 
         if (state.notifications.isEmpty() && !state.loadingNotifications) {
@@ -95,15 +102,28 @@ fun CustomerNotificationsScreen(
         } else {
             state.notifications.forEach { item ->
                 StampMateCard(
+                    borderColor = if (item.isUnread) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    } else {
+                        MaterialTheme.extraColors.border
+                    },
                     modifier = Modifier
                         .clickable(enabled = item.isUnread) { onMarkRead(item.id) }
                         .testTag("notification_item_${item.id}"),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (item.isUnread) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
                         Text(
                             text = item.title,
                             style = MaterialTheme.typography.titleMedium,
@@ -115,22 +135,23 @@ fun CustomerNotificationsScreen(
                         }
                     }
                     if (!item.businessName.isNullOrBlank()) {
-                        StampMateBody(text = item.businessName, muted = true)
+                        Text(
+                            text = item.businessName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                     StampMateBody(text = item.body)
                     if (item.createdAt.isNotBlank()) {
-                        StampMateBody(text = formatShortTimestamp(item.createdAt), muted = true)
+                        Text(
+                            text = formatShortTimestamp(item.createdAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.extraColors.muted,
+                        )
                     }
                 }
             }
         }
-
-        StampMateButton(
-            label = "Refresh notifications",
-            secondary = true,
-            onClick = onRefresh,
-            testTag = "refresh_notifications_button",
-        )
     }
 }
 
@@ -178,7 +199,7 @@ fun CustomerPreferencesSection(
         }
     }
 
-    StampMateTitle(text = "Notifications & permissions")
+    StampMateSectionLabel(text = "Notifications & permissions")
     StampMateCard {
         PreferenceToggleRow(
             title = "Stamp & reward alerts",
@@ -222,14 +243,16 @@ fun CustomerPreferencesSection(
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StampMateBody(
+            Text(
                 text = "Device status: Notifications ${if (hasNotifPerm) "allowed" else "off"} · Location ${if (hasLocPerm) "allowed" else "off"}",
-                muted = true,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.extraColors.muted,
             )
             if (session == null) {
-                StampMateBody(
+                Text(
                     text = "Preview mode: sign in to save these preferences to your account.",
-                    muted = true,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.extraColors.muted,
                 )
             }
             if (permissionMessage != null) {
@@ -261,7 +284,7 @@ private fun PreferenceToggleRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
@@ -273,7 +296,11 @@ private fun PreferenceToggleRow(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            StampMateBody(text = subtitle, muted = true)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.extraColors.muted,
+            )
         }
         Switch(
             checked = checked,

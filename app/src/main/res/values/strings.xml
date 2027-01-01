@@ -2,13 +2,13 @@
     <string name="app_name">StampMate</string>
     <string name="welcome_subtitle">Digital stamp cards for your favourite local shops.</string>
     <string name="role_customer_prompt">I am a customer</string>
-    <string name="role_owner_prompt">I own a business</string>
+    <string name="role_owner_prompt">I own a business or work as shop staff</string>
     <string name="customer_login">Customer log in</string>
     <string name="customer_register">Create customer account</string>
-    <string name="owner_login">Owner log in</string>
+    <string name="owner_login">Owner / Staff log in</string>
     <string name="owner_register">Register my business</string>
     <string name="auth_role_customer">Customer</string>
-    <string name="auth_role_owner">Business owner</string>
+    <string name="auth_role_owner">Owner / Staff</string>
     <string name="auth_action_login">Log in</string>
     <string name="auth_action_register">Create account</string>
     <string name="auth_please_wait">Please wait...</string>
@@ -89,5 +89,7 @@
     <string name="cd_back">Back</string>
     <string name="cd_notifications">Notifications</string>
     <string name="notifications_title">Notifications</string>
+    <string name="cd_show_password">Show password</string>
+    <string name="cd_hide_password">Hide password</string>
     <string name="cd_app_logo">StampMate ribbon icon</string>
 </resources>

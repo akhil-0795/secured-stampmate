@@ -13,27 +13,33 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BUSINESS_CATEGORIES
 import com.example.data.UserSession
+import com.example.domain.COOLDOWN_OPTIONS
 import com.example.domain.MAX_THRESHOLD
 import com.example.domain.MIN_THRESHOLD
 import com.example.domain.buildShopQrUri
+import com.example.domain.formatCooldownLabel
 import com.example.domain.isValidThreshold
 import com.example.ui.OwnerUiState
+import com.example.ui.components.OwnerOffersManagerSection
 import com.example.ui.components.QrCodeImage
 import com.example.ui.components.StampCard
 import com.example.ui.components.StampMateBody
@@ -42,15 +48,22 @@ import com.example.ui.components.StampMateCard
 import com.example.ui.components.StampMateField
 import com.example.ui.components.StampMateScreen
 import com.example.ui.components.StampMateTitle
+import com.example.ui.components.StaffManagementSection
 import com.example.ui.hasCoarseLocationPermission
 import com.example.ui.readApproximateLocation
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OwnerProgramScreen(
     session: UserSession?,
     ownerState: OwnerUiState,
     onRefresh: () -> Unit,
     onSaveProgram: (String, Int, String, Double?) -> Unit,
+    onUpdateCooldown: (Int) -> Unit = {},
+    onUpdateReferralBonusEnabled: (Boolean) -> Unit = {},
+    onCreateOffer: (String, String, String?, String?, String?) -> Unit = { _, _, _, _, _ -> },
+    onToggleOffer: (String, Boolean) -> Unit = { _, _ -> },
+    onDeleteOffer: (String) -> Unit = {},
     onClearMessages: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -58,10 +71,6 @@ fun OwnerProgramScreen(
     var thresholdText by rememberSaveable { mutableStateOf("4") }
     var minSpendText by rememberSaveable { mutableStateOf("100") }
     var reward by rememberSaveable { mutableStateOf("1 free tea") }
-
-    LaunchedEffect(Unit) {
-        onRefresh()
-    }
 
     val count = if (thresholdText.all { it.isDigit() } && thresholdText.isNotEmpty()) {
         thresholdText.toIntOrNull()
@@ -76,7 +85,7 @@ fun OwnerProgramScreen(
         StampMateTitle(text = stringResource(R.string.program_title))
 
         when {
-            ownerState.loading -> StampMateBody(text = stringResource(R.string.program_loading), muted = true)
+            ownerState.loading && business == null -> StampMateBody(text = stringResource(R.string.program_loading), muted = true)
             session == null -> StampMateBody(text = stringResource(R.string.program_preview_note), muted = true)
             business == null -> StampMateCard { StampMateBody(text = stringResource(R.string.program_register_first)) }
             else -> StampMateBody(text = "Creating an offer for ${business.name}.", muted = true)
@@ -174,6 +183,89 @@ fun OwnerProgramScreen(
                 }
             }
         }
+
+        if (session != null && business != null) {
+            var selectedCooldown by rememberSaveable(business.id, business.requestCooldownMinutes) {
+                mutableIntStateOf(business.requestCooldownMinutes)
+            }
+            StampMateTitle(text = "Request cooldown")
+            StampMateCard {
+                StampMateBody(
+                    text = "Set the minimum wait between approved stamp or streak requests from the same customer. Total stamps and completed cards are never capped.",
+                    muted = true,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    COOLDOWN_OPTIONS.forEach { (minutes, label) ->
+                        FilterChip(
+                            selected = selectedCooldown == minutes,
+                            onClick = { selectedCooldown = minutes; onClearMessages() },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("cooldown_option_$minutes"),
+                        )
+                    }
+                }
+                StampMateBody(
+                    text = "Current setting: ${formatCooldownLabel(business.requestCooldownMinutes)}",
+                    muted = true,
+                )
+                StampMateButton(
+                    label = if (ownerState.saving) stringResource(R.string.program_saving) else "Save cooldown",
+                    enabled = !ownerState.saving && selectedCooldown != business.requestCooldownMinutes,
+                    onClick = { onUpdateCooldown(selectedCooldown) },
+                    testTag = "save_cooldown_button",
+                )
+            }
+
+            StampMateTitle(text = "Referral Bonus")
+            StampMateCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Referral Bonus (+1 to referrer, max 4/month)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        StampMateBody(
+                            text = "When an invited friend completes their first real paid stamp, only the referrer earns +1 bonus stamp. The strict 4/month cap protects shop margins; self-referrals and duplicate codes are blocked server-side.",
+                            muted = true,
+                        )
+                    }
+                    Switch(
+                        checked = business.referralBonusEnabled,
+                        enabled = !ownerState.saving,
+                        onCheckedChange = { enabled ->
+                            onClearMessages()
+                            onUpdateReferralBonusEnabled(enabled)
+                        },
+                        modifier = Modifier.testTag("owner_referral_bonus_toggle"),
+                    )
+                }
+            }
+
+            OwnerOffersManagerSection(
+                offers = ownerState.shopOffers,
+                saving = ownerState.savingOffer,
+                onCreateOffer = onCreateOffer,
+                onToggleOffer = onToggleOffer,
+                onDeleteOffer = onDeleteOffer,
+            )
+        }
     }
 }
 
@@ -186,6 +278,9 @@ fun OwnerProfileScreen(
     onRegisterBusiness: (String, String, String, String, String, String) -> Unit,
     onUpdateBusiness: (String, String, String, String, String, String) -> Unit,
     onUpdateBusinessSettings: (Int, Double?, Double?) -> Unit,
+    onAddCashier: (String, String?) -> Unit = { _, _ -> },
+    onToggleCashier: (String, Boolean) -> Unit = { _, _ -> },
+    onRemoveCashier: (String) -> Unit = {},
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
@@ -222,17 +317,13 @@ fun OwnerProfileScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        onRefresh()
-    }
-
     LaunchedEffect(ownerState.message) {
         if (ownerState.message == "Business registered!" || ownerState.message == "Business profile updated!") {
             editing = false
         }
     }
 
-    if (ownerState.loading && session != null) {
+    if (ownerState.loading && session != null && business == null) {
         StampMateScreen(modifier = modifier) {
             StampMateCard { StampMateBody(text = stringResource(R.string.owner_profile_loading)) }
         }
@@ -353,6 +444,16 @@ fun OwnerProfileScreen(
                         }
                     },
                     testTag = "owner_save_reminder_days_button",
+                )
+            }
+
+            if (!ownerState.isCashierMode) {
+                StaffManagementSection(
+                    staffMembers = ownerState.staffMembers,
+                    saving = ownerState.savingStaff,
+                    onAddCashier = onAddCashier,
+                    onToggleCashier = onToggleCashier,
+                    onRemoveCashier = onRemoveCashier,
                 )
             }
         } else {

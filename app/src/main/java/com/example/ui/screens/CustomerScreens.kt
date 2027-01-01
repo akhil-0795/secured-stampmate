@@ -4,17 +4,33 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CardMembership
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,7 +43,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,16 +57,25 @@ import com.example.data.UserSession
 import com.example.domain.formatDistance
 import com.example.domain.formatShortTimestamp
 import com.example.domain.haversineDistanceKm
+import com.example.domain.isOneStampAway
 import com.example.ui.CustomerUiState
 import com.example.ui.SimpleCoordinates
+import com.example.ui.components.CustomerQrDialog
+import com.example.ui.components.CustomerStreakCard
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InviteFriendCard
+import com.example.ui.components.MonogramAvatar
+import com.example.ui.components.ReferralBonusBanner
+import com.example.ui.components.ShimmerCardSkeleton
+import com.example.ui.components.ShopOffersCarousel
 import com.example.ui.components.StampCard
 import com.example.ui.components.StampMateBody
 import com.example.ui.components.StampMateButton
 import com.example.ui.components.StampMateCard
 import com.example.ui.components.StampMateField
 import com.example.ui.components.StampMateScreen
-import com.example.ui.components.StampMateTitle
+import com.example.ui.components.StampMateSectionLabel
+import com.example.ui.components.StatusPill
 import com.example.ui.hasCoarseLocationPermission
 import com.example.ui.readApproximateLocation
 import com.example.ui.theme.extraColors
@@ -56,71 +85,201 @@ fun CustomerCardsScreen(
     session: UserSession?,
     state: CustomerUiState,
     onRefresh: () -> Unit,
+    onRequestStreak: (String) -> Unit = {},
+    onRestoreStreak: (String) -> Unit = {},
+    onDismissReferralBanner: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val haptic = LocalHapticFeedback.current
     var showDemo by rememberSaveable { mutableStateOf(false) }
     var stamps by rememberSaveable { mutableIntStateOf(0) }
-
-    LaunchedEffect(session?.userId) {
-        if (session != null) onRefresh()
-    }
+    var qrModalCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showQrModal by rememberSaveable { mutableStateOf(false) }
 
     val activeCards = state.cards.filter { it.status != "completed" }
     val completedCards = state.cards.filter { it.status == "completed" }
+    val readyCount = activeCards.count { it.unlockedRewardId != null || it.status == "reward_unlocked" }
+    val oneAwayCard = activeCards.firstOrNull { card ->
+        val unlocked = card.unlockedRewardId != null || card.status == "reward_unlocked"
+        isOneStampAway(card.stampCount, card.threshold, unlocked)
+    }
 
-    StampMateScreen(modifier = modifier) {
+    StampMateScreen(
+        modifier = modifier,
+        isRefreshing = session != null && state.loadingCards && state.cards.isNotEmpty(),
+        onRefresh = if (session != null) onRefresh else null,
+    ) {
         if (session != null) {
-            if (state.loadingCards) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+            val referralBanner = state.referralBonusBanner
+            if (referralBanner != null) {
+                ReferralBonusBanner(
+                    text = referralBanner,
+                    modifier = Modifier.clickable(onClick = onDismissReferralBanner),
+                )
+            }
+            // Instant QR stamp card (Option 1: owner/cashier scans customer QR)
+            StampMateCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.QrCode2,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Instant counter stamp",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (oneAwayCard != null) {
+                                "1 stamp away at ${oneAwayCard.businessName} — show your QR!"
+                            } else {
+                                "Show your unique QR code at the counter."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.extraColors.muted,
+                        )
+                    }
+                }
+                StampMateButton(
+                    label = "Show QR for Stamp",
+                    leadingIcon = Icons.Filled.QrCode2,
+                    onClick = {
+                        qrModalCardId = oneAwayCard?.id
+                        showQrModal = true
+                    },
+                    testTag = "show_customer_qr_button",
+                )
+            }
+
+            CustomerStreakCard(
+                streaks = state.streaks,
+                shops = state.shops,
+                pendingShopIds = state.pendingStreakShopIds,
+                busy = state.streakBusy,
+                message = state.streakMessage,
+                error = state.streakError,
+                onRequestStreak = onRequestStreak,
+                onRestoreStreak = onRestoreStreak,
+            )
+
+            if (state.offers.isNotEmpty()) {
+                ShopOffersCarousel(offers = state.offers)
+            }
+            if (activeCards.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        text = "${activeCards.size} active",
+                        icon = Icons.Filled.CardMembership,
+                        containerColor = MaterialTheme.extraColors.subtleSurface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (readyCount > 0) {
+                        StatusPill(
+                            text = "$readyCount reward${if (readyCount == 1) "" else "s"} ready",
+                            icon = Icons.Filled.CardGiftcard,
+                            containerColor = MaterialTheme.extraColors.success.copy(alpha = 0.14f),
+                            contentColor = MaterialTheme.extraColors.success,
+                        )
+                    }
+                }
+            }
+
+            if (state.loadingCards && state.cards.isEmpty()) {
+                ShimmerCardSkeleton(count = 2)
             }
             if (state.error != null) {
-                StampMateCard { StampMateBody(text = state.error) }
+                StampMateCard(
+                    containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+                    borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                ) {
+                    Text(
+                        text = state.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
             if (activeCards.isEmpty() && !state.loadingCards) {
                 EmptyStateCard(
                     icon = Icons.Filled.CardMembership,
                     title = stringResource(R.string.cards_empty_title),
-                    message = "Scan a participating shop's QR code to start collecting stamps.",
+                    message = "Scan a participating shop's QR code using the Scan button below to start collecting stamps.",
                 )
             } else {
                 activeCards.forEach { card ->
+                    val unlocked = card.unlockedRewardId != null || card.status == "reward_unlocked"
                     StampCard(
-                        shopName = "${card.businessName} · Cycle #${card.cycleNumber}",
+                        shopName = card.businessName,
                         rewardName = card.rewardTitle,
                         stamps = card.stampCount,
                         threshold = card.threshold,
+                        cycleLabel = "Cycle #${card.cycleNumber}",
+                        isPending = card.hasPendingRequest && !unlocked,
+                        isRewardUnlocked = unlocked,
+                        onShowQr = {
+                            qrModalCardId = card.id
+                            showQrModal = true
+                        },
                     )
-                    if (card.unlockedRewardId != null || card.status == "reward_unlocked") {
-                        StatusBadge(
-                            text = "Reward unlocked — show this card to the owner to redeem",
-                            positive = true,
-                        )
-                    } else if (card.hasPendingRequest) {
-                        StatusBadge(
-                            text = "Stamp request pending owner approval",
-                            positive = false,
-                        )
-                    }
                 }
             }
             if (completedCards.isNotEmpty()) {
-                StampMateTitle(text = "Completed cycles (${completedCards.size})")
+                StampMateSectionLabel(text = "Completed cycles (${completedCards.size})")
                 completedCards.forEach { card ->
                     StampMateCard {
-                        StampMateBody(text = "${card.businessName} · Cycle #${card.cycleNumber}")
-                        StampMateBody(
-                            text = "${card.stampCount}/${card.threshold} stamps · Redeemed: ${card.rewardTitle}",
-                            muted = true,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            MonogramAvatar(name = card.businessName, size = 40.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = card.businessName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Cycle #${card.cycleNumber} · ${card.rewardTitle}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.extraColors.muted,
+                                )
+                            }
+                            StatusPill(
+                                text = "Redeemed",
+                                icon = Icons.Filled.CheckCircle,
+                                containerColor = MaterialTheme.extraColors.success.copy(alpha = 0.14f),
+                                contentColor = MaterialTheme.extraColors.success,
+                            )
+                        }
                     }
                 }
             }
-            StampMateButton(
-                label = "Refresh cards",
-                secondary = true,
-                onClick = onRefresh,
-                testTag = "refresh_cards_button",
-            )
         } else {
             EmptyStateCard(
                 icon = Icons.Filled.CardMembership,
@@ -142,19 +301,39 @@ fun CustomerCardsScreen(
                     rewardName = stringResource(R.string.cards_example_reward),
                     stamps = stamps,
                     threshold = 4,
+                    cycleLabel = "Demo",
                 )
                 StampMateButton(
                     label = stringResource(
                         if (stamps == 4) R.string.cards_reset_example else R.string.cards_add_example_stamp
                     ),
-                    onClick = { stamps = if (stamps == 4) 0 else stamps + 1 },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        stamps = if (stamps == 4) 0 else stamps + 1
+                    },
                     testTag = "add_example_stamp_button",
                 )
             }
         }
     }
+
+    if (showQrModal && session != null) {
+        val focusedCard = qrModalCardId?.let { id -> activeCards.firstOrNull { it.id == id } } ?: oneAwayCard
+        val focusedIsOneAway = focusedCard != null && isOneStampAway(
+            focusedCard.stampCount,
+            focusedCard.threshold,
+            focusedCard.unlockedRewardId != null || focusedCard.status == "reward_unlocked",
+        )
+        CustomerQrDialog(
+            userId = session.userId,
+            highlightedRewardTitle = if (focusedIsOneAway) focusedCard?.rewardTitle else null,
+            highlightedShopName = focusedCard?.businessName,
+            onDismiss = { showQrModal = false },
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CustomerDiscoverScreen(
     state: CustomerUiState,
@@ -175,19 +354,18 @@ fun CustomerDiscoverScreen(
             onLocationUpdated(coords)
             if (coords != null) {
                 sortByNearby = true
-                locationNote = "Sorted by approximate distance from your location."
+                locationNote = "Sorted by approximate distance."
             } else {
                 sortByNearby = false
-                locationNote = "No location fix yet. Turn on device location or browse by search."
+                locationNote = "No location fix yet. Turn on device location or search by name."
             }
         } else {
             sortByNearby = false
-            locationNote = "Location permission denied. Showing all shops alphabetically."
+            locationNote = "Location permission denied. Showing shops alphabetically."
         }
     }
 
     LaunchedEffect(Unit) {
-        onRefresh()
         if (state.userLocation == null && hasCoarseLocationPermission(context)) {
             onLocationUpdated(readApproximateLocation(context))
         }
@@ -220,43 +398,102 @@ fun CustomerDiscoverScreen(
         withDistance
     }
 
-    StampMateScreen(modifier = modifier) {
+    StampMateScreen(
+        modifier = modifier,
+        isRefreshing = state.loadingShops && state.shops.isNotEmpty(),
+        onRefresh = onRefresh,
+    ) {
+        if (state.offers.isNotEmpty()) {
+            ShopOffersCarousel(offers = state.offers)
+        }
+
         StampMateField(
             label = "Search shops",
             value = query,
+            placeholder = "Coffee, bakery, salon...",
             onValueChange = { query = it },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.extraColors.muted,
+                )
+            },
             testTag = "discover_search_input",
         )
-        StampMateButton(
-            label = if (sortByNearby && userCoords != null) "Showing nearest first" else "Sort by nearby",
-            secondary = true,
-            onClick = {
-                if (sortByNearby) {
-                    sortByNearby = false
-                    locationNote = null
-                } else if (hasCoarseLocationPermission(context)) {
-                    val coords = readApproximateLocation(context)
-                    onLocationUpdated(coords)
-                    if (coords != null) {
-                        sortByNearby = true
-                        locationNote = "Sorted by approximate distance from your location."
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = sortByNearby && userCoords != null,
+                onClick = {
+                    if (sortByNearby) {
+                        sortByNearby = false
+                        locationNote = null
+                    } else if (hasCoarseLocationPermission(context)) {
+                        val coords = readApproximateLocation(context)
+                        onLocationUpdated(coords)
+                        if (coords != null) {
+                            sortByNearby = true
+                            locationNote = "Sorted by approximate distance."
+                        } else {
+                            locationNote = "No location fix yet. Turn on device location or search by name."
+                        }
                     } else {
-                        locationNote = "No location fix yet. Turn on device location or browse by search."
+                        locLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     }
-                } else {
-                    locLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                }
-            },
-            testTag = "discover_nearby_button",
-        )
-        if (locationNote != null) {
-            StampMateBody(text = locationNote!!, muted = true)
+                },
+                label = {
+                    Text(
+                        text = if (sortByNearby && userCoords != null) "Nearest first" else "Sort by nearby",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.LocationOn,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.primary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                ),
+                modifier = Modifier.testTag("discover_nearby_button"),
+            )
+            Text(
+                text = "${filtered.size} shop${if (filtered.size == 1) "" else "s"}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.extraColors.muted,
+            )
         }
-        if (state.loadingShops) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+
+        if (locationNote != null) {
+            Text(
+                text = locationNote!!,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.extraColors.muted,
+            )
+        }
+        if (state.loadingShops && state.shops.isEmpty()) {
+            ShimmerCardSkeleton(count = 3)
         }
         if (state.error != null) {
-            StampMateCard { StampMateBody(text = state.error) }
+            StampMateCard(
+                containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+            ) {
+                Text(
+                    text = state.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
         if (filtered.isEmpty() && !state.loadingShops) {
             EmptyStateCard(
@@ -273,45 +510,109 @@ fun CustomerDiscoverScreen(
                 StampMateCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = shop.business.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        MonogramAvatar(name = shop.business.name, size = 48.dp)
+                        Column(
                             modifier = Modifier.weight(1f),
-                        )
-                        StatusBadge(text = shop.business.category, positive = false)
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = shop.business.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                StatusBadge(text = shop.business.category, positive = false)
+                                if (distanceKm != null) {
+                                    StatusPill(
+                                        text = formatDistance(distanceKm),
+                                        icon = Icons.Filled.LocationOn,
+                                        containerColor = MaterialTheme.extraColors.success.copy(alpha = 0.14f),
+                                        contentColor = MaterialTheme.extraColors.success,
+                                    )
+                                }
+                            }
+                        }
                     }
-                    if (distanceKm != null) {
-                        StatusBadge(text = formatDistance(distanceKm), positive = true)
-                    }
+
                     if (!shop.business.description.isNullOrBlank()) {
                         StampMateBody(text = shop.business.description)
                     }
+
+                    if (shop.activeOffer != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CardGiftcard,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = shop.activeOffer.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${shop.activeOffer.threshold} stamps",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "No active reward offer yet",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.extraColors.muted,
+                        )
+                    }
+
                     if (!shop.business.address.isNullOrBlank()) {
-                        StampMateBody(text = "Address: ${shop.business.address}", muted = true)
+                        ShopDetailRow(Icons.Filled.LocationOn, shop.business.address)
                     }
                     if (!shop.business.operatingHours.isNullOrBlank()) {
-                        StampMateBody(text = "Hours: ${shop.business.operatingHours}", muted = true)
+                        ShopDetailRow(Icons.Filled.Schedule, shop.business.operatingHours)
                     }
                     if (!shop.business.phone.isNullOrBlank()) {
-                        StampMateBody(text = "Contact: ${shop.business.phone}", muted = true)
-                    }
-                    if (shop.activeOffer != null) {
-                        StatusBadge(text = shop.activeOffer.title, positive = true)
-                    } else {
-                        StampMateBody(text = "No active offer yet", muted = true)
+                        ShopDetailRow(Icons.Filled.Phone, shop.business.phone)
                     }
                 }
             }
         }
-        StampMateButton(
-            label = "Refresh shops",
-            secondary = true,
-            onClick = onRefresh,
-            testTag = "refresh_shops_button",
+    }
+}
+
+@Composable
+private fun ShopDetailRow(icon: ImageVector, text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.extraColors.muted,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.extraColors.muted,
         )
     }
 }
@@ -323,11 +624,11 @@ fun CustomerHistoryScreen(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(session?.userId) {
-        if (session != null) onRefresh()
-    }
-
-    StampMateScreen(modifier = modifier) {
+    StampMateScreen(
+        modifier = modifier,
+        isRefreshing = session != null && state.loadingHistory && state.history.isNotEmpty(),
+        onRefresh = if (session != null) onRefresh else null,
+    ) {
         if (session == null) {
             EmptyStateCard(
                 icon = Icons.Filled.Schedule,
@@ -336,8 +637,8 @@ fun CustomerHistoryScreen(
             )
             return@StampMateScreen
         }
-        if (state.loadingHistory) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (state.loadingHistory && state.history.isEmpty()) {
+            ShimmerCardSkeleton(count = 3)
         }
         if (state.error != null) {
             StampMateCard { StampMateBody(text = state.error) }
@@ -350,37 +651,71 @@ fun CustomerHistoryScreen(
             )
         } else {
             state.history.forEach { event ->
+                val isPositive = event.status in setOf("approved", "unlocked", "redeemed")
+                val isPending = event.status == "pending"
                 StampMateCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MonogramAvatar(name = event.businessName, size = 40.dp)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = event.businessName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = event.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        StatusPill(
+                            text = event.status.replaceFirstChar { it.uppercase() },
+                            icon = when {
+                                isPositive -> Icons.Filled.Verified
+                                isPending -> Icons.Filled.Schedule
+                                else -> null
+                            },
+                            containerColor = when {
+                                isPositive -> MaterialTheme.extraColors.success.copy(alpha = 0.14f)
+                                isPending -> MaterialTheme.extraColors.warning.copy(alpha = 0.14f)
+                                else -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+                            },
+                            contentColor = when {
+                                isPositive -> MaterialTheme.extraColors.success
+                                isPending -> MaterialTheme.extraColors.warning
+                                else -> MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = event.businessName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            text = event.subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.extraColors.muted,
                             modifier = Modifier.weight(1f),
                         )
-                        StatusBadge(
-                            text = event.status.replaceFirstChar { it.uppercase() },
-                            positive = event.status in setOf("approved", "unlocked", "redeemed"),
-                        )
-                    }
-                    StampMateBody(text = event.title)
-                    StampMateBody(text = event.subtitle, muted = true)
-                    if (event.timestamp.isNotBlank()) {
-                        StampMateBody(text = formatShortTimestamp(event.timestamp), muted = true)
+                        if (event.timestamp.isNotBlank()) {
+                            Text(
+                                text = formatShortTimestamp(event.timestamp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.extraColors.muted,
+                            )
+                        }
                     }
                 }
             }
         }
-        StampMateButton(
-            label = "Refresh history",
-            secondary = true,
-            onClick = onRefresh,
-            testTag = "refresh_history_button",
-        )
     }
 }
 
@@ -392,31 +727,106 @@ fun CustomerProfileScreen(
     onUpdatePreferences: (CustomerPreferences) -> Unit,
     onLocationGranted: (SimpleCoordinates?) -> Unit,
     onOpenNotifications: () -> Unit,
+    onSelectReferralShop: (String) -> Unit = {},
+    onApplyReferralCode: (String, String?) -> Unit = { _, _ -> },
+    onClearReferralFeedback: () -> Unit = {},
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(session?.userId) {
-        if (session != null) onRefreshPreferences()
-    }
-
     StampMateScreen(modifier = modifier) {
         if (session == null) {
             StampMateCard {
                 StampMateBody(text = stringResource(R.string.customer_preview_note))
             }
         } else {
-            StampMateTitle(text = stringResource(R.string.tab_profile))
             StampMateCard {
-                StampMateBody(text = stringResource(R.string.signed_in_as), muted = true)
-                StampMateBody(text = session.email)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    MonogramAvatar(name = session.email, size = 54.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.signed_in_as),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.extraColors.muted,
+                        )
+                        Text(
+                            text = session.email,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
+
             val unread = state.unreadNotificationsCount
-            StampMateButton(
-                label = if (unread > 0) "Notifications ($unread new)" else "Notifications",
-                secondary = true,
-                onClick = onOpenNotifications,
-                testTag = "profile_open_notifications_button",
+            StampMateCard(
+                modifier = Modifier
+                    .clickable(onClick = onOpenNotifications)
+                    .testTag("profile_open_notifications_button"),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Notifications,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Notifications",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (unread > 0) "$unread unread alert${if (unread == 1) "" else "s"}" else "Stamp & reward alerts",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.extraColors.muted,
+                        )
+                    }
+                    if (unread > 0) {
+                        StatusPill(
+                            text = "$unread new",
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.extraColors.muted,
+                    )
+                }
+            }
+            InviteFriendCard(
+                summary = state.referral,
+                shops = state.shops,
+                selectedBusinessId = state.selectedReferralBusinessId,
+                onSelectShop = onSelectReferralShop,
+                loading = state.loadingReferral,
+                applying = state.applyingReferral,
+                message = state.referralMessage,
+                error = state.referralError,
+                onApplyCode = onApplyReferralCode,
+                onClearMessages = onClearReferralFeedback,
             )
         }
 
@@ -464,13 +874,13 @@ fun StatusBadge(
     }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(50))
             .background(bgColor)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = textColor,
         )
     }

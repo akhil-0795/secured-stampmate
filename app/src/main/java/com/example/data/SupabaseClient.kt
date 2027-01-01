@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.BuildConfig
+import com.example.domain.Role
 import com.example.domain.isValidThreshold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,6 +41,10 @@ class SupabaseClient(context: Context) {
         }
 
     fun getCurrentSession(): UserSession? = sessionStore.load()
+
+    fun getActiveRole(): Role? = sessionStore.loadActiveRole()
+
+    fun saveActiveRole(role: Role?) = sessionStore.saveActiveRole(role)
 
     private fun saveSession(session: UserSession) = sessionStore.save(session)
 
@@ -151,9 +156,21 @@ class SupabaseClient(context: Context) {
         request("PATCH", "/rest/v1/businesses?id=eq.$encodedId", body.toString(), session.accessToken)
     }
 
+    suspend fun updateBusinessCooldown(
+        businessId: String,
+        cooldownMinutes: Int,
+    ) = withContext(Dispatchers.IO) {
+        val session = requireSession()
+        val safeMinutes = cooldownMinutes.coerceIn(0, 1440)
+        val body = JSONObject().put("request_cooldown_minutes", safeMinutes)
+        val encodedId = encodeParam(businessId)
+        request("PATCH", "/rest/v1/businesses?id=eq.$encodedId", body.toString(), session.accessToken)
+    }
+
     suspend fun getMyBusinesses(): List<BusinessInfo> = withContext(Dispatchers.IO) {
         val session = requireSession()
-        val path = "/rest/v1/business_members?select=role,businesses(id,name,description,address,category,phone,operating_hours,latitude,longitude,inactive_reminder_days,created_at)"
+        val uid = encodeParam(session.userId)
+        val path = "/rest/v1/business_members?user_id=eq.$uid&select=role,businesses(id,name,description,address,category,phone,operating_hours,latitude,longitude,inactive_reminder_days,request_cooldown_minutes,created_at)&order=created_at.desc"
         val response = request("GET", path, null, session.accessToken)
         val array = JSONArray(response)
         buildList {
@@ -228,6 +245,7 @@ class SupabaseClient(context: Context) {
         latitude = biz.optNullableDouble("latitude"),
         longitude = biz.optNullableDouble("longitude"),
         inactiveReminderDays = biz.optInt("inactive_reminder_days", 15).coerceIn(1, 180),
+        requestCooldownMinutes = biz.optInt("request_cooldown_minutes", 15).coerceIn(0, 1440),
         createdAt = biz.optString("created_at", ""),
     )
 
@@ -250,10 +268,16 @@ class SupabaseClient(context: Context) {
 
     private fun parseSession(obj: JSONObject, fallbackEmail: String): UserSession? {
         val accessToken = obj.optString("access_token").takeIf { it.isNotEmpty() } ?: return null
+        val refreshToken = obj.optString("refresh_token")
         val user = obj.optJSONObject("user")
         val userId = user?.optString("id").orEmpty()
         val email = user?.optString("email")?.takeIf { it.isNotEmpty() } ?: fallbackEmail
-        return UserSession(accessToken = accessToken, userId = userId, email = email)
+        return UserSession(
+            accessToken = accessToken,
+            userId = userId,
+            email = email,
+            refreshToken = refreshToken,
+        )
     }
 
     internal fun encodeParam(value: String): String = URLEncoder.encode(value, "UTF-8")
@@ -287,12 +311,33 @@ class SupabaseClient(context: Context) {
         return getCurrentSession() ?: throw SupabaseException("Please sign in first.")
     }
 
+    @Synchronized
+    private fun refreshAccessToken(current: UserSession): UserSession? {
+        if (current.refreshToken.isBlank()) return null
+        return try {
+            val body = JSONObject().apply { put("refresh_token", current.refreshToken) }
+            val response = request(
+                method = "POST",
+                path = "/auth/v1/token?grant_type=refresh_token",
+                jsonBody = body.toString(),
+                accessToken = null,
+                allowRefresh = false,
+            )
+            val refreshed = parseSession(JSONObject(response), current.email) ?: return null
+            saveSession(refreshed)
+            refreshed
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     internal fun request(
         method: String,
         path: String,
         jsonBody: String?,
         accessToken: String?,
         extraHeaders: Map<String, String> = emptyMap(),
+        allowRefresh: Boolean = true,
     ): String {
         val conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -322,6 +367,20 @@ class SupabaseClient(context: Context) {
 
             if (code !in 200..299) {
                 if (code == HttpURLConnection.HTTP_UNAUTHORIZED && accessToken != null) {
+                    if (allowRefresh) {
+                        val current = getCurrentSession()
+                        val renewed = if (current != null) refreshAccessToken(current) else null
+                        if (renewed != null) {
+                            return request(
+                                method = method,
+                                path = path,
+                                jsonBody = jsonBody,
+                                accessToken = renewed.accessToken,
+                                extraHeaders = extraHeaders,
+                                allowRefresh = false,
+                            )
+                        }
+                    }
                     clearSession()
                     throw SupabaseException("Session expired. Please sign in again.")
                 }

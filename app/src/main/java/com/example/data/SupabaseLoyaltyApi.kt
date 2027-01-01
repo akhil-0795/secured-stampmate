@@ -22,7 +22,7 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
         client.ensureConfigured()
         val bizResponse = client.request(
             "GET",
-            "/rest/v1/businesses?select=id,name,description,address,category,phone,operating_hours,latitude,longitude,inactive_reminder_days,created_at&order=name.asc",
+            "/rest/v1/businesses?select=id,name,description,address,category,phone,operating_hours,latitude,longitude,inactive_reminder_days,request_cooldown_minutes,created_at&order=name.asc",
             null,
             token,
         )
@@ -151,7 +151,7 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
         )
         val txJson = client.request(
             "GET",
-            "/rest/v1/stamp_transactions?customer_id=eq.$uid&entry_type=eq.reversal&select=id,reason,created_at,businesses(name)&order=created_at.desc&limit=25",
+            "/rest/v1/stamp_transactions?customer_id=eq.$uid&entry_type=in.(reversal,referral_bonus)&select=id,entry_type,delta,reason,created_at,businesses(name)&order=created_at.desc&limit=35",
             null,
             session.accessToken,
         )
@@ -204,13 +204,16 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
         for (i in 0 until txArray.length()) {
             val obj = txArray.getJSONObject(i)
             val bizName = obj.optJSONObject("businesses")?.optString("name").orEmpty().ifBlank { "Shop" }
+            val entryType = obj.optString("entry_type", "reversal")
+            val delta = obj.optInt("delta", -1)
+            val isReferralBonus = entryType == "referral_bonus"
             events.add(
                 HistoryEvent(
                     id = "tx_${obj.getString("id")}",
                     businessName = bizName,
-                    title = "Stamp reversed (-1)",
-                    subtitle = obj.optNullableString("reason") ?: "Adjustment by owner",
-                    status = "reversal",
+                    title = if (isReferralBonus) "Referral bonus (+$delta stamp)" else "Stamp reversed ($delta)",
+                    subtitle = obj.optNullableString("reason") ?: if (isReferralBonus) "Bring a Friend reward" else "Adjustment by owner",
+                    status = if (isReferralBonus) "approved" else "reversal",
                     timestamp = obj.optString("created_at", ""),
                 )
             )
@@ -261,11 +264,14 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
     suspend fun approveStampRequest(
         requestId: String,
         confirmedSpend: Double? = null,
+        stampCount: Int = 1,
     ): ApproveRequestResult = withContext(Dispatchers.IO) {
         val session = client.requireSession()
+        val safeStamps = stampCount.coerceIn(1, 10)
         val body = JSONObject().apply {
             put("p_request_id", requestId)
             put("p_confirmed_spend", confirmedSpend ?: JSONObject.NULL)
+            put("p_stamp_count", safeStamps)
         }
         val response = client.request(
             "POST",
@@ -279,6 +285,9 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
             stampCount = obj.optInt("stamp_count", 0),
             threshold = obj.optInt("threshold", 1),
             rewardUnlocked = obj.optBoolean("reward_unlocked", false),
+            stampsGranted = obj.optInt("stamps_granted", safeStamps),
+            referralBonusAwarded = obj.optBoolean("referral_bonus_awarded", false),
+            referralStatus = obj.optString("referral_status", if (obj.optBoolean("referral_bonus_awarded", false)) "rewarded" else "none"),
         )
     }
 
@@ -292,6 +301,71 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
             client.request(
                 "POST",
                 "/rest/v1/rpc/reject_stamp_request",
+                body.toString(),
+                session.accessToken,
+            )
+        }
+
+    suspend fun getOwnerRecentApprovals(businessId: String): List<RecentApprovalRow> =
+        withContext(Dispatchers.IO) {
+            val session = client.requireSession()
+            val bid = client.encodeParam(businessId)
+            val stampJson = client.request(
+                "GET",
+                "/rest/v1/stamp_transactions?business_id=eq.$bid&entry_type=eq.stamp&select=id,business_id,loyalty_card_id,customer_id,delta,created_at,profiles!stamp_transactions_customer_id_fkey(full_name,email),loyalty_cards(status)&order=created_at.desc&limit=15",
+                null,
+                session.accessToken,
+            )
+            val revJson = client.request(
+                "GET",
+                "/rest/v1/stamp_transactions?business_id=eq.$bid&entry_type=eq.reversal&select=reversal_of",
+                null,
+                session.accessToken,
+            )
+            val reversedIds = mutableSetOf<String>()
+            val revArray = JSONArray(revJson)
+            for (i in 0 until revArray.length()) {
+                revArray.getJSONObject(i).optNullableString("reversal_of")?.let { reversedIds.add(it) }
+            }
+            val array = JSONArray(stampJson)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val id = obj.getString("id")
+                    val profile = obj.optJSONObject("profiles")
+                    val cardStatus = obj.optJSONObject("loyalty_cards")?.optString("status", "active") ?: "active"
+                    add(
+                        RecentApprovalRow(
+                            transactionId = id,
+                            businessId = obj.getString("business_id"),
+                            loyaltyCardId = obj.getString("loyalty_card_id"),
+                            customerId = obj.getString("customer_id"),
+                            customerName = profile?.optNullableString("full_name") ?: "Customer",
+                            customerEmail = profile?.optNullableString("email").orEmpty(),
+                            stampsGranted = obj.optInt("delta", 1).coerceAtLeast(1),
+                            isReversed = id in reversedIds,
+                            cardCompleted = cardStatus == "completed",
+                            createdAt = obj.optString("created_at", ""),
+                        )
+                    )
+                }
+            }
+        }
+
+    suspend fun reverseStampTransaction(transactionId: String, reason: String) =
+        withContext(Dispatchers.IO) {
+            val session = client.requireSession()
+            val trimmed = reason.trim()
+            if (trimmed.length < 3) {
+                throw SupabaseException("Please enter a short reason (at least 3 characters).")
+            }
+            val body = JSONObject().apply {
+                put("p_transaction_id", transactionId)
+                put("p_reason", trimmed.take(200))
+            }
+            client.request(
+                "POST",
+                "/rest/v1/rpc/reverse_stamp_transaction",
                 body.toString(),
                 session.accessToken,
             )

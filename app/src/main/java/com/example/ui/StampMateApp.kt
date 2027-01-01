@@ -2,6 +2,8 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -11,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CardMembership
 import androidx.compose.material.icons.filled.Notifications
@@ -35,6 +39,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
@@ -58,6 +63,13 @@ import com.example.R
 import com.example.data.CustomerPreferences
 import com.example.domain.AuthMode
 import com.example.domain.Role
+import com.example.ui.components.FloatingStreakOverlay
+import com.example.ui.components.StampMateBody
+import com.example.ui.components.StampMateButton
+import com.example.ui.components.StampMateCard
+import com.example.ui.components.StampMateScreen
+import com.example.ui.components.StatusPill
+import com.example.ui.components.StreakDetailsDialog
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CustomerCardsScreen
 import com.example.ui.screens.CustomerDiscoverScreen
@@ -69,6 +81,7 @@ import com.example.ui.screens.OwnerCustomersScreen
 import com.example.ui.screens.OwnerDashboardScreen
 import com.example.ui.screens.OwnerProfileScreen
 import com.example.ui.screens.OwnerProgramScreen
+import com.example.ui.screens.OwnerQrScanScreen
 import com.example.ui.screens.OwnerRequestsScreen
 import com.example.ui.screens.WelcomeScreen
 import com.example.ui.theme.extraColors
@@ -129,6 +142,16 @@ fun StampMateApp(viewModel: AppViewModel) {
             onLocationUpdated = viewModel::updateUserLocation,
             onValidShopScanned = viewModel::submitStampRequest,
             onClearScanFeedback = viewModel::clearScanFeedback,
+            onRequestStreak = viewModel::requestStreakCheckin,
+            onRestoreStreak = viewModel::restoreStreak,
+            onClearStreakFeedback = viewModel::clearStreakFeedback,
+            onRefreshStreaks = viewModel::refreshCustomerStreaks,
+            onRefreshOffers = viewModel::refreshPublicOffers,
+            onSelectReferralShop = viewModel::selectReferralShop,
+            onApplyReferralCode = viewModel::applyReferralCode,
+            onClearReferralFeedback = viewModel::clearReferralFeedback,
+            onDismissReferralBanner = viewModel::dismissReferralBonusBanner,
+            onRefreshReferral = viewModel::refreshReferralSummary,
             onLeavePreview = viewModel::leaveRole,
             onSignOut = viewModel::signOut,
         )
@@ -140,8 +163,22 @@ fun StampMateApp(viewModel: AppViewModel) {
             onUpdateBusinessSettings = viewModel::updateBusinessSettings,
             onSendInactiveReminders = viewModel::sendInactiveReminders,
             onSaveProgram = viewModel::saveLoyaltyProgram,
+            onUpdateCooldown = viewModel::updateBusinessCooldown,
+            onUpdateReferralBonusEnabled = viewModel::updateReferralBonusEnabled,
             onApproveRequest = viewModel::approveRequest,
             onRejectRequest = viewModel::rejectRequest,
+            onReverseApproval = viewModel::reverseStampTransaction,
+            onApproveStreakRequest = viewModel::approveStreakRequest,
+            onRejectStreakRequest = viewModel::rejectStreakRequest,
+            onCreateOffer = viewModel::createShopOffer,
+            onToggleOffer = viewModel::toggleShopOffer,
+            onDeleteOffer = viewModel::deleteShopOffer,
+            onAddCashier = viewModel::addShopCashier,
+            onToggleCashier = viewModel::toggleShopCashier,
+            onRemoveCashier = viewModel::removeShopCashier,
+            onLookupCustomerQr = viewModel::lookupCustomerByQr,
+            onGrantStampByQr = viewModel::grantStampByQr,
+            onResetQrScan = viewModel::resetQrScan,
             onRedeemReward = viewModel::redeemReward,
             onClearMessages = viewModel::clearOwnerMessages,
             onLeavePreview = viewModel::leaveRole,
@@ -239,11 +276,22 @@ private fun CustomerTabsScaffold(
     onLocationUpdated: (SimpleCoordinates?) -> Unit,
     onValidShopScanned: (String) -> Unit,
     onClearScanFeedback: () -> Unit,
+    onRequestStreak: (String) -> Unit,
+    onRestoreStreak: (String) -> Unit,
+    onClearStreakFeedback: () -> Unit,
+    onRefreshStreaks: () -> Unit,
+    onRefreshOffers: () -> Unit,
+    onSelectReferralShop: (String) -> Unit,
+    onApplyReferralCode: (String, String?) -> Unit,
+    onClearReferralFeedback: () -> Unit,
+    onDismissReferralBanner: () -> Unit,
+    onRefreshReferral: () -> Unit,
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var currentTab by rememberSaveable { mutableStateOf(CustomerTab.CARDS) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showStreakDialog by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = showNotifications || currentTab != CustomerTab.CARDS) {
         if (showNotifications) showNotifications = false else currentTab = CustomerTab.CARDS
@@ -320,26 +368,64 @@ private fun CustomerTabsScaffold(
                             CustomerTab.entries.forEach { tab ->
                                 val selected = tab == currentTab
                                 val label = stringResource(tab.labelRes)
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentTab = tab },
-                                    icon = { Icon(tab.icon, contentDescription = label) },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.extraColors.muted,
-                                        unselectedTextColor = MaterialTheme.extraColors.muted,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    ),
-                                    modifier = Modifier.testTag(tab.testTag),
-                                )
+                                if (tab == CustomerTab.SCAN) {
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { currentTab = tab },
+                                        icon = {
+                                            androidx.compose.material3.Surface(
+                                                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                shadowElevation = if (selected) 4.dp else 2.dp,
+                                                modifier = Modifier.padding(vertical = 2.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = tab.icon,
+                                                    contentDescription = label,
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                                )
+                                            }
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                            unselectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                        ),
+                                        modifier = Modifier.testTag(tab.testTag),
+                                    )
+                                } else {
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { currentTab = tab },
+                                        icon = { Icon(tab.icon, contentDescription = label) },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            unselectedIconColor = MaterialTheme.extraColors.muted,
+                                            unselectedTextColor = MaterialTheme.extraColors.muted,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        ),
+                                        modifier = Modifier.testTag(tab.testTag),
+                                    )
+                                }
                             }
                         }
                     }
@@ -378,25 +464,39 @@ private fun CustomerTabsScaffold(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    if (showNotifications) {
-                        CustomerNotificationsScreen(
-                            session = state.session,
-                            state = state.customer,
-                            onRefresh = onRefreshNotifications,
-                            onMarkRead = onMarkNotificationRead,
-                            onMarkAllRead = onMarkAllNotificationsRead,
-                            onBack = { showNotifications = false },
-                        )
-                    } else {
-                        when (currentTab) {
+                    Crossfade(
+                        targetState = if (showNotifications) null else currentTab,
+                        animationSpec = tween(durationMillis = 150),
+                        label = "customer_tab_transition",
+                    ) { tab ->
+                        when (tab) {
+                            null -> CustomerNotificationsScreen(
+                                session = state.session,
+                                state = state.customer,
+                                onRefresh = onRefreshNotifications,
+                                onMarkRead = onMarkNotificationRead,
+                                onMarkAllRead = onMarkAllNotificationsRead,
+                                onBack = { showNotifications = false },
+                            )
                             CustomerTab.CARDS -> CustomerCardsScreen(
                                 session = state.session,
                                 state = state.customer,
-                                onRefresh = onRefreshCards,
+                                onRefresh = {
+                                    onRefreshCards()
+                                    onRefreshStreaks()
+                                    onRefreshOffers()
+                                    onRefreshReferral()
+                                },
+                                onRequestStreak = onRequestStreak,
+                                onRestoreStreak = onRestoreStreak,
+                                onDismissReferralBanner = onDismissReferralBanner,
                             )
                             CustomerTab.DISCOVER -> CustomerDiscoverScreen(
                                 state = state.customer,
-                                onRefresh = onRefreshShops,
+                                onRefresh = {
+                                    onRefreshShops()
+                                    onRefreshOffers()
+                                },
                                 onLocationUpdated = onLocationUpdated,
                             )
                             CustomerTab.SCAN -> CustomerScanScreen(
@@ -416,14 +516,42 @@ private fun CustomerTabsScaffold(
                                 onUpdatePreferences = onUpdatePreferences,
                                 onLocationGranted = onLocationUpdated,
                                 onOpenNotifications = { showNotifications = true },
+                                onSelectReferralShop = onSelectReferralShop,
+                                onApplyReferralCode = onApplyReferralCode,
+                                onClearReferralFeedback = onClearReferralFeedback,
                                 onLeavePreview = onLeavePreview,
                                 onSignOut = onSignOut,
                             )
                         }
                     }
+
+                    // Draggable burning fire streak badge shown on every customer tab when activeStreak > 0
+                    if (state.session != null && state.customer.activeStreakCount > 0) {
+                        FloatingStreakOverlay(
+                            streakCount = state.customer.activeStreakCount,
+                            onClick = {
+                                onClearStreakFeedback()
+                                showStreakDialog = true
+                            },
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (showStreakDialog) {
+        StreakDetailsDialog(
+            streaks = state.customer.streaks,
+            shops = state.customer.shops,
+            pendingShopIds = state.customer.pendingStreakShopIds,
+            busy = state.customer.streakBusy,
+            message = state.customer.streakMessage,
+            error = state.customer.streakError,
+            onRequestStreak = onRequestStreak,
+            onRestoreStreak = onRestoreStreak,
+            onDismiss = { showStreakDialog = false },
+        )
     }
 }
 
@@ -437,14 +565,68 @@ private fun OwnerTabsScaffold(
     onUpdateBusinessSettings: (Int, Double?, Double?) -> Unit,
     onSendInactiveReminders: (Int) -> Unit,
     onSaveProgram: (String, Int, String, Double?) -> Unit,
-    onApproveRequest: (String, Double?) -> Unit,
+    onUpdateCooldown: (Int) -> Unit,
+    onUpdateReferralBonusEnabled: (Boolean) -> Unit,
+    onApproveRequest: (String, Double?, Int) -> Unit,
     onRejectRequest: (String, String?) -> Unit,
+    onReverseApproval: (String, String) -> Unit,
+    onApproveStreakRequest: (String) -> Unit,
+    onRejectStreakRequest: (String) -> Unit,
+    onCreateOffer: (String, String, String?, String?, String?) -> Unit,
+    onToggleOffer: (String, Boolean) -> Unit,
+    onDeleteOffer: (String) -> Unit,
+    onAddCashier: (String, String?) -> Unit,
+    onToggleCashier: (String, Boolean) -> Unit,
+    onRemoveCashier: (String) -> Unit,
+    onLookupCustomerQr: (String) -> Unit,
+    onGrantStampByQr: (String, Int, Double?, Boolean) -> Unit,
+    onResetQrScan: () -> Unit,
     onRedeemReward: (String) -> Unit,
     onClearMessages: () -> Unit,
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    var showQrScanner by rememberSaveable { mutableStateOf(false) }
+
+    if (showQrScanner) {
+        val shopName = state.owner.assignedShopName.ifBlank {
+            state.owner.business?.name.orEmpty()
+        }
+        OwnerQrScanScreen(
+            shopName = shopName,
+            scanState = state.owner.qrScan,
+            onCustomerScanned = onLookupCustomerQr,
+            onConfirmGrant = onGrantStampByQr,
+            onResetScan = onResetQrScan,
+            onBack = {
+                onResetQrScan()
+                showQrScanner = false
+            },
+        )
+        return
+    }
+
+    if (state.owner.isCashierMode) {
+        CashierModeScaffold(
+            state = state,
+            onRefresh = onRefresh,
+            onApproveRequest = onApproveRequest,
+            onRejectRequest = onRejectRequest,
+            onApproveStreakRequest = onApproveStreakRequest,
+            onRejectStreakRequest = onRejectStreakRequest,
+            onOpenQrScanner = {
+                onResetQrScan()
+                showQrScanner = true
+            },
+            onSignOut = onSignOut,
+        )
+        return
+    }
+
     var currentTab by rememberSaveable { mutableStateOf(OwnerTab.DASHBOARD) }
+    val pendingBadgeCount = state.owner.pendingRequests.size +
+        state.owner.streakRequests.size +
+        state.owner.unlockedRewards.size
 
     BackHandler(enabled = currentTab != OwnerTab.DASHBOARD) {
         currentTab = OwnerTab.DASHBOARD
@@ -479,7 +661,23 @@ private fun OwnerTabsScaffold(
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { currentTab = tab },
-                                    icon = { Icon(tab.icon, contentDescription = label) },
+                                    icon = {
+                                        if (tab == OwnerTab.REQUESTS && pendingBadgeCount > 0) {
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge {
+                                                        Text(
+                                                            text = if (pendingBadgeCount > 9) "9+" else pendingBadgeCount.toString(),
+                                                        )
+                                                    }
+                                                },
+                                            ) {
+                                                Icon(tab.icon, contentDescription = label)
+                                            }
+                                        } else {
+                                            Icon(tab.icon, contentDescription = label)
+                                        }
+                                    },
                                     label = {
                                         Text(
                                             text = label,
@@ -517,7 +715,23 @@ private fun OwnerTabsScaffold(
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = label) },
+                                icon = {
+                                    if (tab == OwnerTab.REQUESTS && pendingBadgeCount > 0) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge {
+                                                    Text(
+                                                        text = if (pendingBadgeCount > 9) "9+" else pendingBadgeCount.toString(),
+                                                    )
+                                                }
+                                            },
+                                        ) {
+                                            Icon(tab.icon, contentDescription = label)
+                                        }
+                                    } else {
+                                        Icon(tab.icon, contentDescription = label)
+                                    }
+                                },
                                 label = { Text(label) },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -534,46 +748,167 @@ private fun OwnerTabsScaffold(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    when (currentTab) {
-                        OwnerTab.DASHBOARD -> OwnerDashboardScreen(
-                            session = state.session,
-                            ownerState = state.owner,
-                            onRefresh = onRefresh,
-                        )
-                        OwnerTab.REQUESTS -> OwnerRequestsScreen(
-                            session = state.session,
-                            ownerState = state.owner,
-                            onRefresh = onRefresh,
-                            onApprove = onApproveRequest,
-                            onReject = onRejectRequest,
-                            onRedeem = onRedeemReward,
-                        )
-                        OwnerTab.CUSTOMERS -> OwnerCustomersScreen(
-                            session = state.session,
-                            ownerState = state.owner,
-                            onRefresh = onRefresh,
-                            onSendInactiveReminders = onSendInactiveReminders,
-                        )
-                        OwnerTab.PROGRAM -> OwnerProgramScreen(
-                            session = state.session,
-                            ownerState = state.owner,
-                            onRefresh = onRefresh,
-                            onSaveProgram = onSaveProgram,
-                            onClearMessages = onClearMessages,
-                        )
-                        OwnerTab.PROFILE -> OwnerProfileScreen(
-                            session = state.session,
-                            ownerState = state.owner,
-                            onRefresh = onRefresh,
-                            onRegisterBusiness = onRegisterBusiness,
-                            onUpdateBusiness = onUpdateBusiness,
-                            onUpdateBusinessSettings = onUpdateBusinessSettings,
-                            onLeavePreview = onLeavePreview,
-                            onSignOut = onSignOut,
-                        )
+                    Crossfade(
+                        targetState = currentTab,
+                        animationSpec = tween(durationMillis = 150),
+                        label = "owner_tab_transition",
+                    ) { tab ->
+                        when (tab) {
+                            OwnerTab.DASHBOARD -> OwnerDashboardScreen(
+                                session = state.session,
+                                ownerState = state.owner,
+                                onRefresh = onRefresh,
+                                onOpenRequests = { currentTab = OwnerTab.REQUESTS },
+                                onOpenQrScanner = {
+                                    onResetQrScan()
+                                    showQrScanner = true
+                                },
+                            )
+                            OwnerTab.REQUESTS -> OwnerRequestsScreen(
+                                session = state.session,
+                                ownerState = state.owner,
+                                onRefresh = onRefresh,
+                                onApprove = onApproveRequest,
+                                onReject = onRejectRequest,
+                                onReverseApproval = onReverseApproval,
+                                onApproveStreak = onApproveStreakRequest,
+                                onRejectStreak = onRejectStreakRequest,
+                                onRedeem = onRedeemReward,
+                                onOpenQrScanner = {
+                                    onResetQrScan()
+                                    showQrScanner = true
+                                },
+                            )
+                            OwnerTab.CUSTOMERS -> OwnerCustomersScreen(
+                                session = state.session,
+                                ownerState = state.owner,
+                                onRefresh = onRefresh,
+                                onSendInactiveReminders = onSendInactiveReminders,
+                            )
+                            OwnerTab.PROGRAM -> OwnerProgramScreen(
+                                session = state.session,
+                                ownerState = state.owner,
+                                onRefresh = onRefresh,
+                                onSaveProgram = onSaveProgram,
+                                onUpdateCooldown = onUpdateCooldown,
+                                onUpdateReferralBonusEnabled = onUpdateReferralBonusEnabled,
+                                onCreateOffer = onCreateOffer,
+                                onToggleOffer = onToggleOffer,
+                                onDeleteOffer = onDeleteOffer,
+                                onClearMessages = onClearMessages,
+                            )
+                            OwnerTab.PROFILE -> OwnerProfileScreen(
+                                session = state.session,
+                                ownerState = state.owner,
+                                onRefresh = onRefresh,
+                                onRegisterBusiness = onRegisterBusiness,
+                                onUpdateBusiness = onUpdateBusiness,
+                                onUpdateBusinessSettings = onUpdateBusinessSettings,
+                                onAddCashier = onAddCashier,
+                                onToggleCashier = onToggleCashier,
+                                onRemoveCashier = onRemoveCashier,
+                                onLeavePreview = onLeavePreview,
+                                onSignOut = onSignOut,
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CashierModeScaffold(
+    state: AppUiState,
+    onRefresh: () -> Unit,
+    onApproveRequest: (String, Double?, Int) -> Unit,
+    onRejectRequest: (String, String?) -> Unit,
+    onApproveStreakRequest: (String) -> Unit,
+    onRejectStreakRequest: (String) -> Unit,
+    onOpenQrScanner: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val shopName = state.owner.assignedShopName.ifBlank {
+        state.owner.business?.name.orEmpty()
+    }.ifBlank { "Shop" }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            androidx.compose.foundation.layout.Column {
+                TopAppBar(
+                    title = {
+                        StatusPill(
+                            text = "Cashier Mode • $shopName",
+                            icon = Icons.Filled.Badge,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("cashier_mode_badge"),
+                        )
+                    },
+                    actions = {
+                        TextButton(
+                            onClick = onSignOut,
+                            modifier = Modifier.testTag("cashier_sign_out_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = stringResource(R.string.sign_out),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(end = 4.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.sign_out),
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                )
+                HorizontalDivider(color = MaterialTheme.extraColors.border)
+            }
+        },
+    ) { innerPadding ->
+        if (state.owner.cashierAccessRevoked) {
+            StampMateScreen(modifier = Modifier.padding(innerPadding)) {
+                StampMateCard {
+                    StampMateBody(
+                        text = "Your cashier access for $shopName has been paused or removed by the shop owner.",
+                    )
+                    StampMateButton(
+                        label = "Refresh status",
+                        secondary = true,
+                        onClick = onRefresh,
+                        testTag = "cashier_refresh_access_button",
+                    )
+                    StampMateButton(
+                        label = stringResource(R.string.sign_out),
+                        onClick = onSignOut,
+                        testTag = "cashier_revoked_sign_out_button",
+                    )
+                }
+            }
+        } else {
+            OwnerRequestsScreen(
+                session = state.session,
+                ownerState = state.owner,
+                onRefresh = onRefresh,
+                onApprove = onApproveRequest,
+                onReject = onRejectRequest,
+                onRedeem = {},
+                onApproveStreak = onApproveStreakRequest,
+                onRejectStreak = onRejectStreakRequest,
+                onOpenQrScanner = onOpenQrScanner,
+                isCashierMode = true,
+                modifier = Modifier.padding(innerPadding),
+            )
         }
     }
 }

@@ -1,6 +1,5 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -16,20 +15,38 @@ import androidx.compose.ui.unit.dp
 @Immutable
 data class StampMateExtraColors(
     val success: Color,
+    val warning: Color,
     val border: Color,
     val muted: Color,
+    val subtleSurface: Color,
+    val heroStart: Color,
+    val heroEnd: Color,
+    val rewardStart: Color,
+    val rewardEnd: Color,
 )
 
 private val LightExtraColors = StampMateExtraColors(
     success = LightSuccess,
+    warning = LightWarning,
     border = LightBorder,
     muted = LightMuted,
+    subtleSurface = LightSubtleSurface,
+    heroStart = LightHeroStart,
+    heroEnd = LightHeroEnd,
+    rewardStart = LightRewardStart,
+    rewardEnd = LightRewardEnd,
 )
 
 private val DarkExtraColors = StampMateExtraColors(
     success = DarkSuccess,
+    warning = DarkWarning,
     border = DarkBorder,
     muted = DarkMuted,
+    subtleSurface = DarkSubtleSurface,
+    heroStart = DarkHeroStart,
+    heroEnd = DarkHeroEnd,
+    rewardStart = DarkRewardStart,
+    rewardEnd = DarkRewardEnd,
 )
 
 val LocalStampMateExtraColors = staticCompositionLocalOf { LightExtraColors }
@@ -74,7 +91,7 @@ val StampMateShapes = Shapes(
 
 @Composable
 fun StampMateTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
