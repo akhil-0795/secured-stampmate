@@ -177,6 +177,24 @@ fun OwnerDashboardScreen(
                 onClick = onOpenQrScanner,
                 testTag = "owner_dashboard_scan_qr_button",
             )
+        } else {
+            StampMateCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+            ) {
+                StampMateButton(
+                    label = "Scan customer QR to stamp",
+                    leadingIcon = Icons.Filled.QrCodeScanner,
+                    enabled = false,
+                    onClick = {},
+                    testTag = "owner_dashboard_scan_qr_preview",
+                )
+                Text(
+                    text = "Sign in as a shop owner or cashier to scan customer QR codes and grant instant stamps.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.extraColors.muted,
+                )
+            }
         }
 
         if (hasLiveStats && ownerState.analyticsError != null) {
@@ -416,6 +434,23 @@ fun OwnerRequestsScreen(
         onRefresh = if (session != null && ownerState.business != null) onRefresh else null,
     ) {
         if (session == null) {
+            StampMateCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+            ) {
+                StampMateButton(
+                    label = "Scan customer QR to stamp",
+                    leadingIcon = Icons.Filled.QrCodeScanner,
+                    enabled = false,
+                    onClick = {},
+                    testTag = "owner_requests_scan_qr_preview",
+                )
+                Text(
+                    text = "Sign in as a shop owner or cashier to scan a customer's unique QR code and stamp their card.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.extraColors.muted,
+                )
+            }
             EmptyStateCard(
                 icon = Icons.Filled.Notifications,
                 title = stringResource(R.string.requests_empty_title),

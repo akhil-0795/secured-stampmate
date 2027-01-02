@@ -276,6 +276,14 @@ data class ShopStaffMember(
             ?: email.substringBefore("@").ifBlank { "Cashier" }
 }
 
+data class CustomerQrToken(
+    val token: String,
+    val qrPayload: String,
+    val expiresAt: String = "",
+    val serverNow: String = "",
+    val ttlSeconds: Int = 60,
+)
+
 data class QrCustomerPreview(
     val customerId: String,
     val customerName: String,
@@ -294,6 +302,8 @@ data class QrCustomerPreview(
     val cooldownRemainingSeconds: Int = 0,
     val inCooldown: Boolean = false,
     val callerIsOwner: Boolean = false,
+    val qrToken: String? = null,
+    val tokenExpiresInSeconds: Int = 60,
 )
 
 data class QrStampResult(

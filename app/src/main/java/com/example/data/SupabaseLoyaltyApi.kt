@@ -77,36 +77,75 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
     suspend fun getCustomerCards(): List<LoyaltyCardSummary> = withContext(Dispatchers.IO) {
         val session = client.requireSession()
         val uid = client.encodeParam(session.userId)
-        val cardsJson = client.request(
-            "GET",
-            "/rest/v1/loyalty_cards?customer_id=eq.$uid&select=id,business_id,cycle_number,stamp_count,threshold_snapshot,reward_title_snapshot,status,created_at,businesses(name)&order=created_at.desc",
-            null,
-            session.accessToken,
-        )
-        val reqJson = client.request(
-            "GET",
-            "/rest/v1/stamp_requests?customer_id=eq.$uid&status=eq.pending&select=loyalty_card_id",
-            null,
-            session.accessToken,
-        )
-        val rewardJson = client.request(
-            "GET",
-            "/rest/v1/rewards?customer_id=eq.$uid&status=eq.unlocked&select=id,loyalty_card_id",
-            null,
-            session.accessToken,
-        )
+        val cardsJson = try {
+            client.request(
+                "GET",
+                "/rest/v1/loyalty_cards?customer_id=eq.$uid&select=id,business_id,cycle_number,stamp_count,threshold_snapshot,reward_title_snapshot,status,created_at,businesses(name)&order=created_at.desc",
+                null,
+                session.accessToken,
+            )
+        } catch (_: Exception) {
+            // Fallback without embedded businesses join in case of schema/embed issues
+            client.request(
+                "GET",
+                "/rest/v1/loyalty_cards?customer_id=eq.$uid&select=id,business_id,cycle_number,stamp_count,threshold_snapshot,reward_title_snapshot,status,created_at&order=created_at.desc",
+                null,
+                session.accessToken,
+            )
+        }
 
         val pendingCardIds = mutableSetOf<String>()
-        val reqArray = JSONArray(reqJson)
-        for (i in 0 until reqArray.length()) {
-            pendingCardIds.add(reqArray.getJSONObject(i).optString("loyalty_card_id"))
+        try {
+            val reqJson = client.request(
+                "GET",
+                "/rest/v1/stamp_requests?customer_id=eq.$uid&status=eq.pending&select=loyalty_card_id",
+                null,
+                session.accessToken,
+            )
+            val reqArray = JSONArray(reqJson)
+            for (i in 0 until reqArray.length()) {
+                pendingCardIds.add(reqArray.getJSONObject(i).optString("loyalty_card_id"))
+            }
+        } catch (_: Exception) {
+            // Non-fatal: still render customer cards even if pending-request lookup fails
         }
 
         val unlockedRewardMap = mutableMapOf<String, String>()
-        val rewardArray = JSONArray(rewardJson)
-        for (i in 0 until rewardArray.length()) {
-            val r = rewardArray.getJSONObject(i)
-            unlockedRewardMap[r.optString("loyalty_card_id")] = r.optString("id")
+        try {
+            val rewardJson = client.request(
+                "GET",
+                "/rest/v1/rewards?customer_id=eq.$uid&status=eq.unlocked&select=id,loyalty_card_id",
+                null,
+                session.accessToken,
+            )
+            val rewardArray = JSONArray(rewardJson)
+            for (i in 0 until rewardArray.length()) {
+                val r = rewardArray.getJSONObject(i)
+                unlockedRewardMap[r.optString("loyalty_card_id")] = r.optString("id")
+            }
+        } catch (_: Exception) {
+            // Non-fatal: still render customer cards even if reward lookup fails
+        }
+
+        // Reconcile stamp totals from the authoritative ledger so customer & owner always agree
+        val ledgerSumByCard = mutableMapOf<String, Int>()
+        try {
+            val txJson = client.request(
+                "GET",
+                "/rest/v1/stamp_transactions?customer_id=eq.$uid&select=loyalty_card_id,delta",
+                null,
+                session.accessToken,
+            )
+            val txArray = JSONArray(txJson)
+            for (i in 0 until txArray.length()) {
+                val tx = txArray.getJSONObject(i)
+                val cid = tx.optString("loyalty_card_id")
+                if (cid.isNotBlank()) {
+                    ledgerSumByCard[cid] = (ledgerSumByCard[cid] ?: 0) + tx.optInt("delta", 0)
+                }
+            }
+        } catch (_: Exception) {
+            // Non-fatal: fall back to loyalty_cards.stamp_count
         }
 
         val array = JSONArray(cardsJson)
@@ -114,6 +153,13 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
                 val id = obj.getString("id")
+                val threshold = obj.optInt("threshold_snapshot", 1).coerceAtLeast(1)
+                val storedCount = obj.optInt("stamp_count", 0).coerceAtLeast(0)
+                val reconciledCount = if (id in ledgerSumByCard) {
+                    (ledgerSumByCard[id] ?: 0).coerceIn(0, threshold)
+                } else {
+                    storedCount.coerceAtMost(threshold)
+                }
                 val bizName = obj.optJSONObject("businesses")?.optString("name").orEmpty().ifBlank { "Shop" }
                 add(
                     LoyaltyCardSummary(
@@ -121,8 +167,8 @@ class SupabaseLoyaltyApi(private val client: SupabaseClient) {
                         businessId = obj.getString("business_id"),
                         businessName = bizName,
                         cycleNumber = obj.optInt("cycle_number", 1),
-                        stampCount = obj.optInt("stamp_count", 0),
-                        threshold = obj.optInt("threshold_snapshot", 1),
+                        stampCount = reconciledCount,
+                        threshold = threshold,
                         rewardTitle = obj.optString("reward_title_snapshot", "Reward"),
                         status = obj.optString("status", "active"),
                         hasPendingRequest = id in pendingCardIds,

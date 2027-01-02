@@ -44,6 +44,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -152,6 +153,8 @@ fun StampMateApp(viewModel: AppViewModel) {
             onClearReferralFeedback = viewModel::clearReferralFeedback,
             onDismissReferralBanner = viewModel::dismissReferralBonusBanner,
             onRefreshReferral = viewModel::refreshReferralSummary,
+            onRequestQrToken = viewModel::requestFreshCustomerQrToken,
+            onClearQrToken = viewModel::clearCustomerQrToken,
             onLeavePreview = viewModel::leaveRole,
             onSignOut = viewModel::signOut,
         )
@@ -286,12 +289,20 @@ private fun CustomerTabsScaffold(
     onClearReferralFeedback: () -> Unit,
     onDismissReferralBanner: () -> Unit,
     onRefreshReferral: () -> Unit,
+    onRequestQrToken: () -> Unit,
+    onClearQrToken: () -> Unit,
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var currentTab by rememberSaveable { mutableStateOf(CustomerTab.CARDS) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
     var showStreakDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(currentTab, state.session?.userId) {
+        if (state.session != null && currentTab == CustomerTab.CARDS && !showNotifications) {
+            onRefreshCards()
+        }
+    }
 
     BackHandler(enabled = showNotifications || currentTab != CustomerTab.CARDS) {
         if (showNotifications) showNotifications = false else currentTab = CustomerTab.CARDS
@@ -490,6 +501,8 @@ private fun CustomerTabsScaffold(
                                 onRequestStreak = onRequestStreak,
                                 onRestoreStreak = onRestoreStreak,
                                 onDismissReferralBanner = onDismissReferralBanner,
+                                onRequestQrToken = onRequestQrToken,
+                                onClearQrToken = onClearQrToken,
                             )
                             CustomerTab.DISCOVER -> CustomerDiscoverScreen(
                                 state = state.customer,

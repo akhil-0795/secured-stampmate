@@ -65,8 +65,9 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.domain.formatCooldownWait
+import com.example.domain.isLegacyStaticCustomerQr
 import com.example.domain.isOneStampAway
-import com.example.domain.parseCustomerQr
+import com.example.domain.parseRotatingCustomerQr
 import com.example.ui.QrScanUiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.MonogramAvatar
@@ -103,6 +104,7 @@ fun OwnerQrScanScreen(
     var permissionRequested by remember { mutableStateOf(false) }
     var canAskAgain by remember { mutableStateOf(true) }
     var invalidQr by remember { mutableStateOf(false) }
+    var invalidQrMessage by remember { mutableStateOf<String?>(null) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var scannerSession by remember { mutableIntStateOf(0) }
 
@@ -488,8 +490,9 @@ fun OwnerQrScanScreen(
                             enabled = canGrant,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val tokenToRedeem = preview.qrToken ?: return@StampMateButton
                                 onConfirmGrant(
-                                    preview.customerId,
+                                    tokenToRedeem,
                                     selectedStamps,
                                     if (preview.ruleType == "spend") spendInput.toDoubleOrNull() else null,
                                     preview.callerIsOwner && overrideCooldown,
@@ -522,11 +525,15 @@ fun OwnerQrScanScreen(
 
                 invalidQr -> {
                     StampMateCard {
-                        StampMateBody(text = "That isn't a customer StampMate QR code. Ask the customer to tap \"Show QR for Stamp\" in their app.")
+                        StampMateBody(
+                            text = invalidQrMessage
+                                ?: "That isn't a live StampMate QR code. Ask the customer to tap \"Show QR for Stamp\" in their app.",
+                        )
                         StampMateButton(
                             label = stringResource(R.string.scan_again),
                             onClick = {
                                 invalidQr = false
+                                invalidQrMessage = null
                                 onResetScan()
                                 scannerSession += 1
                             },
@@ -540,14 +547,27 @@ fun OwnerQrScanScreen(
                         containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
                         borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
                     ) {
-                        Text(
-                            text = scanState.error,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = scanState.error,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         StampMateButton(
                             label = stringResource(R.string.scan_again),
                             onClick = {
+                                invalidQr = false
+                                invalidQrMessage = null
                                 onResetScan()
                                 scannerSession += 1
                             },
@@ -564,19 +584,27 @@ fun OwnerQrScanScreen(
 
                 else -> {
                     StampMateBody(
-                        text = "Point at the customer's StampMate QR code to verify their card and award stamps instantly.",
+                        text = "Point at the customer's live StampMate QR code to verify their card and award stamps instantly.",
                         muted = true,
                         center = true,
                     )
                     androidx.compose.runtime.key(scannerSession) {
                         QrCameraPreview(
                             onQrScanned = { raw ->
-                                val customerId = parseCustomerQr(raw)
-                                if (customerId != null) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onCustomerScanned(customerId)
-                                } else {
-                                    invalidQr = true
+                                val rotatingToken = parseRotatingCustomerQr(raw)
+                                when {
+                                    rotatingToken != null -> {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onCustomerScanned(rotatingToken)
+                                    }
+                                    isLegacyStaticCustomerQr(raw) -> {
+                                        invalidQrMessage = "Old static QR — ask customer to update and tap \"Show QR for Stamp\" for a live rotating code."
+                                        invalidQr = true
+                                    }
+                                    else -> {
+                                        invalidQrMessage = "That isn't a live StampMate QR code. Ask the customer to tap \"Show QR for Stamp\" in their app."
+                                        invalidQr = true
+                                    }
                                 }
                             },
                             onError = { msg -> cameraError = msg },

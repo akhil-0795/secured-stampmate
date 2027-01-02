@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BusinessInfo
 import com.example.data.CustomerPreferences
+import com.example.data.CustomerQrToken
 import com.example.data.CustomerStreakRow
 import com.example.data.CustomerSummary
 import com.example.data.HistoryEvent
@@ -40,6 +41,7 @@ import com.example.domain.StaffMembershipCandidate
 import com.example.domain.formatCooldownLabel
 import com.example.domain.formatOfferTitle
 import com.example.domain.isValidCashierEmail
+import com.example.domain.mapQrScanErrorMessage
 import com.example.domain.resolveEffectiveStreak
 import com.example.domain.resolveStaffAccess
 import com.example.domain.validateAuth
@@ -85,6 +87,7 @@ data class CustomerUiState(
     val referralMessage: String? = null,
     val referralError: String? = null,
     val referralBonusBanner: String? = null,
+    val qrToken: CustomerQrUiState = CustomerQrUiState(),
     val error: String? = null,
 ) {
     val unreadNotificationsCount: Int get() = notifications.count { it.isUnread }
@@ -102,6 +105,13 @@ data class CustomerUiState(
             ).activeStreak
         } ?: 0
 }
+
+data class CustomerQrUiState(
+    val loading: Boolean = false,
+    val token: CustomerQrToken? = null,
+    val generationId: Int = 0,
+    val error: String? = null,
+)
 
 data class QrScanUiState(
     val lookingUp: Boolean = false,
@@ -1478,13 +1488,62 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---- Option 1: Owner / Cashier QR Stamping ----
+    // ---- Option 1: Rotating 60s Single-Use Customer QR Stamping ----
+
+    fun requestFreshCustomerQrToken() {
+        if (supabase.getCurrentSession() == null) return
+        if (_uiState.value.customer.qrToken.loading) return
+        _uiState.update {
+            it.copy(
+                customer = it.customer.copy(
+                    qrToken = it.customer.qrToken.copy(loading = true, error = null),
+                )
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val fresh = qrStampApi.generateCustomerQrToken()
+                _uiState.update {
+                    it.copy(
+                        customer = it.customer.copy(
+                            qrToken = CustomerQrUiState(
+                                loading = false,
+                                token = fresh,
+                                generationId = it.customer.qrToken.generationId + 1,
+                                error = null,
+                            )
+                        )
+                    )
+                }
+            } catch (err: Exception) {
+                val message = mapQrScanErrorMessage(err.message)
+                _uiState.update {
+                    it.copy(
+                        customer = it.customer.copy(
+                            qrToken = it.customer.qrToken.copy(
+                                loading = false,
+                                error = message,
+                            )
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearCustomerQrToken() {
+        _uiState.update {
+            it.copy(
+                customer = it.customer.copy(qrToken = CustomerQrUiState())
+            )
+        }
+    }
 
     fun resetQrScan() {
         _uiState.update { it.copy(owner = it.owner.copy(qrScan = QrScanUiState())) }
     }
 
-    fun lookupCustomerByQr(customerId: String) {
+    fun lookupCustomerByQr(token: String) {
         val business = _uiState.value.owner.business ?: run {
             _uiState.update {
                 it.copy(owner = it.owner.copy(qrScan = QrScanUiState(error = "Register or load your shop before scanning.")))
@@ -1496,7 +1555,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             try {
-                val preview = qrStampApi.lookupCustomerQr(business.id, customerId)
+                val preview = qrStampApi.lookupCustomerQrToken(business.id, token)
                 _uiState.update {
                     it.copy(
                         owner = it.owner.copy(
@@ -1514,7 +1573,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         owner = it.owner.copy(
                             qrScan = QrScanUiState(
                                 lookingUp = false,
-                                error = err.message ?: "Could not look up customer. Make sure SQL migration 010 is run.",
+                                error = mapQrScanErrorMessage(err.message),
                             )
                         )
                     )
@@ -1524,7 +1583,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun grantStampByQr(
-        customerId: String,
+        token: String,
         stampCount: Int,
         confirmedSpend: Double?,
         overrideCooldown: Boolean,
@@ -1544,9 +1603,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             try {
-                val result = qrStampApi.grantStampByQr(
+                val result = qrStampApi.grantStampByQrToken(
                     businessId = business.id,
-                    customerId = customerId,
+                    token = token,
                     stampCount = stampCount,
                     confirmedSpend = confirmedSpend,
                     idempotencyKey = key,
@@ -1571,13 +1630,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 refreshOwnerData()
             } catch (err: Exception) {
+                val friendly = mapQrScanErrorMessage(err.message)
+                val isTokenInvalid = friendly.startsWith("QR expired") ||
+                    friendly.startsWith("QR already used") ||
+                    friendly.startsWith("Invalid QR")
                 _uiState.update {
                     it.copy(
                         owner = it.owner.copy(
-                            qrScan = currentScan.copy(
-                                granting = false,
-                                error = err.message ?: "Could not grant stamp.",
-                            )
+                            qrScan = if (isTokenInvalid) {
+                                QrScanUiState(error = friendly)
+                            } else {
+                                currentScan.copy(granting = false, error = friendly)
+                            }
                         )
                     )
                 }

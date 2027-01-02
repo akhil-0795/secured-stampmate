@@ -88,6 +88,8 @@ fun CustomerCardsScreen(
     onRequestStreak: (String) -> Unit = {},
     onRestoreStreak: (String) -> Unit = {},
     onDismissReferralBanner: () -> Unit = {},
+    onRequestQrToken: () -> Unit = {},
+    onClearQrToken: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -117,61 +119,64 @@ fun CustomerCardsScreen(
                     modifier = Modifier.clickable(onClick = onDismissReferralBanner),
                 )
             }
-            // Instant QR stamp card (Option 1: owner/cashier scans customer QR)
-            StampMateCard(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.QrCode2,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "Instant counter stamp",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = if (oneAwayCard != null) {
-                                "1 stamp away at ${oneAwayCard.businessName} — show your QR!"
-                            } else {
-                                "Show your unique QR code at the counter."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.extraColors.muted,
-                        )
-                    }
-                }
-                StampMateButton(
-                    label = "Show QR for Stamp",
-                    leadingIcon = Icons.Filled.QrCode2,
-                    onClick = {
-                        qrModalCardId = oneAwayCard?.id
-                        showQrModal = true
-                    },
-                    testTag = "show_customer_qr_button",
-                )
-            }
+        }
 
+        // Instant QR stamp card (Option 1: owner/cashier scans customer QR)
+        StampMateCard(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.QrCode2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = if (session != null) "Instant counter stamp" else "Instant counter stamp (Preview)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = when {
+                            session == null -> "Preview how you'll show your unique QR code to the shop owner."
+                            oneAwayCard != null -> "1 stamp away at ${oneAwayCard.businessName} — show your QR!"
+                            else -> "Show your unique QR code at the counter."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.extraColors.muted,
+                    )
+                }
+            }
+            StampMateButton(
+                label = if (session != null) "Show QR for Stamp" else "Preview My QR Code",
+                leadingIcon = Icons.Filled.QrCode2,
+                onClick = {
+                    qrModalCardId = oneAwayCard?.id
+                    showQrModal = true
+                },
+                testTag = "show_customer_qr_button",
+            )
+        }
+
+        if (session != null) {
             CustomerStreakCard(
                 streaks = state.streaks,
                 shops = state.shops,
@@ -228,7 +233,7 @@ fun CustomerCardsScreen(
                 EmptyStateCard(
                     icon = Icons.Filled.CardMembership,
                     title = stringResource(R.string.cards_empty_title),
-                    message = "Scan a participating shop's QR code using the Scan button below to start collecting stamps.",
+                    message = "Show your unique QR code above so a shop owner or cashier can scan it and stamp your card.",
                 )
             } else {
                 activeCards.forEach { card ->
@@ -284,7 +289,7 @@ fun CustomerCardsScreen(
             EmptyStateCard(
                 icon = Icons.Filled.CardMembership,
                 title = stringResource(R.string.cards_empty_title),
-                message = "Sign in and scan a shop's QR code to start a real loyalty card.",
+                message = "Sign in to get your unique QR code — show it at the counter so the shop owner can stamp your card.",
             )
             StampMateButton(
                 label = stringResource(
@@ -317,7 +322,8 @@ fun CustomerCardsScreen(
         }
     }
 
-    if (showQrModal && session != null) {
+    if (showQrModal) {
+        val isPreviewQr = session == null
         val focusedCard = qrModalCardId?.let { id -> activeCards.firstOrNull { it.id == id } } ?: oneAwayCard
         val focusedIsOneAway = focusedCard != null && isOneStampAway(
             focusedCard.stampCount,
@@ -325,10 +331,19 @@ fun CustomerCardsScreen(
             focusedCard.unlockedRewardId != null || focusedCard.status == "reward_unlocked",
         )
         CustomerQrDialog(
-            userId = session.userId,
-            highlightedRewardTitle = if (focusedIsOneAway) focusedCard?.rewardTitle else null,
-            highlightedShopName = focusedCard?.businessName,
-            onDismiss = { showQrModal = false },
+            userId = session?.userId ?: "00000000-0000-0000-0000-000000000000",
+            qrState = state.qrToken,
+            highlightedRewardTitle = if (!isPreviewQr && focusedIsOneAway) focusedCard?.rewardTitle else null,
+            highlightedShopName = if (isPreviewQr) null else focusedCard?.businessName,
+            isPreview = isPreviewQr,
+            onRequestFreshToken = onRequestQrToken,
+            onDismiss = {
+                showQrModal = false
+                if (!isPreviewQr) {
+                    onClearQrToken()
+                    onRefresh()
+                }
+            },
         )
     }
 }

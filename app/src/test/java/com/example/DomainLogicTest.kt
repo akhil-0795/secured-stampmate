@@ -38,10 +38,16 @@ import com.example.domain.isValidCashierEmail
 import com.example.domain.isValidReferralCode
 import com.example.domain.normalizeReferralCode
 import com.example.domain.oneStampAwayMessage
+import com.example.domain.buildRotatingCustomerQrUri
+import com.example.domain.formatQrCountdownText
+import com.example.domain.isLegacyStaticCustomerQr
+import com.example.domain.mapQrScanErrorMessage
 import com.example.domain.parseCustomerQr
+import com.example.domain.parseRotatingCustomerQr
 import com.example.domain.parseShopQr
 import com.example.domain.resolveEffectiveStreak
 import com.example.domain.resolveStaffAccess
+import com.example.domain.shouldRefreshQrToken
 import com.example.domain.validateAuth
 import com.example.domain.validateReferralApply
 import org.junit.Assert.assertEquals
@@ -604,6 +610,137 @@ class DomainLogicTest {
         assertEquals("Reversed", formatActivityBadge("reverse_stamp_transaction"))
         assertEquals("Cashier", formatActorRoleLabel("cashier"))
         assertEquals("Owner", formatActorRoleLabel("owner"))
+    }
+
+    @Test
+    fun rotatingQrParserAndBuilderValidateHexTokensAndDetectLegacyStaticQr() {
+        val token = "9F8E7D6C5B4A3210FEDCBA9876543210"
+        val built = buildRotatingCustomerQrUri("  $token  ")
+        assertEquals("stampmate://qr/${token.lowercase()}", built)
+        assertEquals(token.lowercase(), parseRotatingCustomerQr(built))
+        assertEquals(token.lowercase(), parseRotatingCustomerQr("  STAMPMATE://QR/$token  "))
+
+        // Rejects too short, non-hex, query params, shop QRs, legacy static QRs, and emails
+        assertNull(parseRotatingCustomerQr("stampmate://qr/abcdef123456"))
+        assertNull(parseRotatingCustomerQr("stampmate://qr/${token}z"))
+        assertNull(parseRotatingCustomerQr("stampmate://qr/${token.lowercase()}?bonus=1"))
+        assertNull(parseRotatingCustomerQr("stampmate://shop/7a1c4e92-3b8d-4f0a-9c1e-5d2b6a8f0e31"))
+        assertNull(parseRotatingCustomerQr("stampmate://customer/7a1c4e92-3b8d-4f0a-9c1e-5d2b6a8f0e31"))
+        assertNull(parseRotatingCustomerQr("stampmate://qr/user@example.com"))
+        assertNull(parseRotatingCustomerQr(""))
+
+        // Legacy static detection
+        assertTrue(isLegacyStaticCustomerQr("stampmate://customer/7a1c4e92-3b8d-4f0a-9c1e-5d2b6a8f0e31"))
+        assertFalse(isLegacyStaticCustomerQr(built))
+        assertFalse(isLegacyStaticCustomerQr("stampmate://shop/7a1c4e92-3b8d-4f0a-9c1e-5d2b6a8f0e31"))
+    }
+
+    @Test
+    fun qrCountdownFormattingMatchesLiveAndRefreshingStates() {
+        assertEquals("Refreshes in 60s \u2022 Screenshots won't work", formatQrCountdownText(60))
+        assertEquals("Refreshes in 42s \u2022 Screenshots won't work", formatQrCountdownText(42))
+        assertEquals("Refreshes in 1s \u2022 Screenshots won't work", formatQrCountdownText(1))
+        assertEquals("Refreshing QR...", formatQrCountdownText(0))
+        assertEquals("Refreshing QR...", formatQrCountdownText(-5))
+    }
+
+    @Test
+    fun qrTokenRefreshLogicPausesInBackgroundPreviewAndWhileLoading() {
+        // Paused/backgrounded screen never refreshes
+        assertFalse(
+            shouldRefreshQrToken(
+                isScreenActive = false,
+                isPreview = false,
+                isLoading = false,
+                hasToken = false,
+                remainingSeconds = 0,
+            ),
+        )
+        // Preview mode never calls server RPC
+        assertFalse(
+            shouldRefreshQrToken(
+                isScreenActive = true,
+                isPreview = true,
+                isLoading = false,
+                hasToken = false,
+                remainingSeconds = 0,
+            ),
+        )
+        // Already loading avoids duplicate requests
+        assertFalse(
+            shouldRefreshQrToken(
+                isScreenActive = true,
+                isPreview = false,
+                isLoading = true,
+                hasToken = false,
+                remainingSeconds = 0,
+            ),
+        )
+        // Active with no token or expired countdown triggers refresh
+        assertTrue(
+            shouldRefreshQrToken(
+                isScreenActive = true,
+                isPreview = false,
+                isLoading = false,
+                hasToken = false,
+                remainingSeconds = 60,
+            ),
+        )
+        assertTrue(
+            shouldRefreshQrToken(
+                isScreenActive = true,
+                isPreview = false,
+                isLoading = false,
+                hasToken = true,
+                remainingSeconds = 0,
+            ),
+        )
+        // Active with valid live token does not refresh
+        assertFalse(
+            shouldRefreshQrToken(
+                isScreenActive = true,
+                isPreview = false,
+                isLoading = false,
+                hasToken = true,
+                remainingSeconds = 42,
+            ),
+        )
+    }
+
+    @Test
+    fun qrScanErrorMappingProducesFriendlyCounterMessages() {
+        assertEquals(
+            "QR expired \u2014 ask customer to refresh.",
+            mapQrScanErrorMessage("QR token expired at server time"),
+        )
+        assertEquals(
+            "QR already used \u2014 ask customer to refresh.",
+            mapQrScanErrorMessage("This QR token was already used"),
+        )
+        assertEquals(
+            "Old static QR \u2014 ask customer to open their live StampMate QR.",
+            mapQrScanErrorMessage("Legacy static QR codes are disabled"),
+        )
+        assertEquals(
+            "Invalid QR code \u2014 ask customer to refresh.",
+            mapQrScanErrorMessage("Token not found"),
+        )
+        assertEquals(
+            "You cannot scan your own QR code to grant stamps.",
+            mapQrScanErrorMessage("Cannot grant stamps to yourself"),
+        )
+        assertEquals(
+            "Cooldown active: max 1 stamp per 30 min",
+            mapQrScanErrorMessage("Cooldown active: max 1 stamp per 30 min"),
+        )
+        assertEquals(
+            "Rotating QR requires SQL migration 014 in Supabase.",
+            mapQrScanErrorMessage("Could not find the function public.generate_customer_qr_token in the schema cache"),
+        )
+        assertEquals(
+            "Could not verify QR code \u2014 ask customer to refresh.",
+            mapQrScanErrorMessage("   "),
+        )
     }
 
     private fun assertThrowsIllegalArg(block: () -> Unit) {
