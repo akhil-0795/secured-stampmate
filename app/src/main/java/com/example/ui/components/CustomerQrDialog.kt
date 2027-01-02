@@ -1,11 +1,19 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Refresh
@@ -58,6 +67,7 @@ import com.example.domain.formatQrCountdownText
 import com.example.domain.oneStampAwayMessage
 import com.example.domain.shouldRefreshQrToken
 import com.example.ui.CustomerQrUiState
+import com.example.ui.theme.extraColors
 import kotlinx.coroutines.delay
 
 /**
@@ -81,9 +91,9 @@ fun OneStampAwayBanner(
         label = "sparkle_scale",
     )
 
-    val bgColor = if (lightSurface) Color(0xFFFFF3E0) else Color(0x2EFF9E44)
-    val accentColor = if (lightSurface) Color(0xFFB45309) else Color(0xFFFFD166)
-    val borderColor = if (lightSurface) Color(0xFFF59E0B) else Color(0x88FF9E44)
+    val bgColor = MaterialTheme.extraColors.warningContainer
+    val accentColor = MaterialTheme.extraColors.warning
+    val borderColor = MaterialTheme.extraColors.warning.copy(alpha = if (lightSurface) 0.45f else 0.55f)
 
     Surface(
         modifier = modifier
@@ -188,7 +198,12 @@ fun CustomerQrDialog(
         qrState.token?.qrPayload
     }
     val shortMemberCode = userId.replace("-", "").takeLast(6).uppercase()
-    val countdownFraction = (remainingSeconds.toFloat() / totalTtl.toFloat()).coerceIn(0f, 1f)
+    val targetFraction = (remainingSeconds.toFloat() / totalTtl.toFloat()).coerceIn(0f, 1f)
+    val countdownFraction by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = 880, easing = LinearEasing),
+        label = "qr_countdown_ring",
+    )
     val countdownText = formatQrCountdownText(remainingSeconds)
     val countdownColor = when {
         remainingSeconds <= 10 -> Color(0xFFB45309)
@@ -344,15 +359,25 @@ fun CustomerQrDialog(
 
                     else -> {
                         Box(contentAlignment = Alignment.Center) {
-                            QrCodeImage(
-                                content = qrPayload ?: "",
-                                contentDescription = if (isPreview) {
-                                    "Preview StampMate QR code. Sign in to generate your rotating code."
-                                } else {
-                                    "Your live rotating StampMate QR code. $countdownText"
+                            AnimatedContent(
+                                targetState = qrPayload.orEmpty(),
+                                transitionSpec = {
+                                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                        scaleIn(initialScale = 0.94f, animationSpec = tween(240)))
+                                        .togetherWith(fadeOut(tween(150)))
                                 },
-                                size = 230.dp,
-                            )
+                                label = "qr_token_crossfade",
+                            ) { payload ->
+                                QrCodeImage(
+                                    content = payload,
+                                    contentDescription = if (isPreview) {
+                                        "Preview StampMate QR code. Sign in to generate your rotating code."
+                                    } else {
+                                        "Your live rotating StampMate QR code. $countdownText"
+                                    },
+                                    size = 230.dp,
+                                )
+                            }
                             if (!isPreview && qrState.loading) {
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
@@ -365,6 +390,25 @@ fun CustomerQrDialog(
                                             .size(28.dp),
                                     )
                                 }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = !isPreview) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.BrightnessHigh,
+                                    contentDescription = null,
+                                    tint = Color(0xFF9A6B2F),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "Bright screen makes scanning instant",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF6B5E58),
+                                )
                             }
                         }
 

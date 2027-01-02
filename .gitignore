@@ -22,7 +22,9 @@ local.properties
 .env.*
 !.env.example
 
-# IDE & OS
+# IDE, Agent & OS
 .idea/
 *.iml
 .DS_Store
+.antigravity/
+.aistudio/

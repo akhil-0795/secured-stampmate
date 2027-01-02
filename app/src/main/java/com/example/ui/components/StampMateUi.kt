@@ -1,12 +1,19 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,7 +37,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,10 +52,15 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -56,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.extraColors
@@ -73,6 +89,7 @@ fun StampMateScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -134,7 +151,7 @@ fun StampMateSectionLabel(
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
         color = MaterialTheme.colorScheme.onBackground,
         modifier = modifier
             .padding(top = 4.dp)
@@ -158,6 +175,22 @@ fun StampMateBody(
     )
 }
 
+fun Modifier.pressScaleFeedback(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.97f,
+): Modifier = composed {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "press_scale",
+    )
+    this.scale(scale)
+}
+
 @Composable
 fun StampMateCard(
     modifier: Modifier = Modifier,
@@ -166,17 +199,24 @@ fun StampMateCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+        shape = RoundedCornerShape(22.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 1.dp,
+        shadowElevation = if (MaterialTheme.extraColors.isDark) 0.dp else 1.5.dp,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
     }
@@ -189,26 +229,41 @@ fun StampMateButton(
     modifier: Modifier = Modifier,
     secondary: Boolean = false,
     enabled: Boolean = true,
+    loading: Boolean = false,
     leadingIcon: ImageVector? = null,
     testTag: String? = null,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     val taggedModifier = if (testTag != null) modifier.testTag(testTag) else modifier
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(50)
+    val isInteractive = enabled && !loading
     if (secondary) {
         OutlinedButton(
-            onClick = onClick,
-            enabled = enabled,
+            onClick = { if (!loading) onClick() },
+            enabled = isInteractive,
+            interactionSource = interactionSource,
             shape = shape,
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+            border = BorderStroke(
+                1.25.dp,
+                MaterialTheme.colorScheme.primary.copy(alpha = if (isInteractive) 0.6f else 0.3f),
+            ),
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = MaterialTheme.colorScheme.primary,
             ),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             modifier = taggedModifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp),
+                .heightIn(min = 48.dp)
+                .pressScaleFeedback(interactionSource),
         ) {
-            if (leadingIcon != null) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            } else if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
@@ -220,27 +275,38 @@ fun StampMateButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     } else {
         Button(
-            onClick = onClick,
-            enabled = enabled,
+            onClick = { if (!loading) onClick() },
+            enabled = isInteractive,
+            interactionSource = interactionSource,
             shape = shape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
             elevation = ButtonDefaults.buttonElevation(
-                defaultElevation = 1.dp,
+                defaultElevation = 0.dp,
                 pressedElevation = 0.dp,
             ),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             modifier = taggedModifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp),
+                .heightIn(min = 48.dp)
+                .pressScaleFeedback(interactionSource),
         ) {
-            if (leadingIcon != null) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            } else if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
@@ -252,6 +318,8 @@ fun StampMateButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -307,7 +375,7 @@ fun StampMateField(
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.extraColors.subtleSurface,
                 errorContainerColor = MaterialTheme.colorScheme.surface,
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
                 unfocusedBorderColor = MaterialTheme.extraColors.border,
@@ -336,11 +404,13 @@ fun EmptyStateCard(
     title: String,
     message: String,
     modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     StampMateCard(modifier = modifier) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(58.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primaryContainer)
                 .align(Alignment.CenterHorizontally),
@@ -355,12 +425,20 @@ fun EmptyStateCard(
         }
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         StampMateBody(text = message, muted = true, center = true)
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Spacer(modifier = Modifier.height(2.dp))
+            StampMateButton(
+                label = actionLabel,
+                onClick = onAction,
+                secondary = true,
+            )
+        }
     }
 }
 
@@ -442,82 +520,216 @@ fun StatusPill(
 }
 
 @Composable
+private fun rememberShimmerBrush(): Brush {
+    val base = MaterialTheme.extraColors.shimmerBase
+    val highlight = MaterialTheme.extraColors.shimmerHighlight
+    val transition = rememberInfiniteTransition(label = "shimmer_sweep")
+    val translate by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1150, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmer_offset",
+    )
+    return Brush.linearGradient(
+        colors = listOf(base, highlight, base),
+        start = Offset(translate, 0f),
+        end = Offset(translate + 260f, 180f),
+    )
+}
+
+@Composable
 fun ShimmerCardSkeleton(
     modifier: Modifier = Modifier,
     count: Int = 2,
 ) {
-    val transition = rememberInfiniteTransition(label = "shimmer_pulse")
-    val alpha by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 750),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "shimmer_alpha",
-    )
+    val brush = rememberShimmerBrush()
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(alpha),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        repeat(count) {
+        repeat(count) { idx ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.extraColors.border),
+                shadowElevation = if (MaterialTheme.extraColors.isDark) 0.dp else 2.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.extraColors.subtleSurface),
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                    if (idx == 0) {
+                        // Hero loyalty card shimmer (header + big counter + progress bar + 2x5 stamp grid)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.55f)
-                                    .height(16.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.extraColors.subtleSurface),
+                                    .fillMaxWidth(0.42f)
+                                    .height(12.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(brush),
                             )
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(0.35f)
-                                    .height(12.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.extraColors.subtleSurface),
+                                    .width(72.dp)
+                                    .height(22.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(brush),
                             )
                         }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(brush),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(brush),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            repeat(2) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    repeat(5) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(brush),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.68f)
+                                .height(13.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(brush),
+                        )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(brush),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.58f)
+                                        .height(16.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(brush),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.36f)
+                                        .height(12.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(brush),
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            repeat(5) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(brush),
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(brush),
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HistoryRowSkeleton(
+    modifier: Modifier = Modifier,
+    count: Int = 4,
+) {
+    val brush = rememberShimmerBrush()
+    Column(modifier = modifier.fillMaxWidth()) {
+        repeat(count) { idx ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(brush),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxWidth(0.58f)
                             .height(14.dp)
                             .clip(RoundedCornerShape(7.dp))
-                            .background(MaterialTheme.extraColors.subtleSurface),
+                            .background(brush),
                     )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.75f)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(MaterialTheme.extraColors.subtleSurface),
+                            .fillMaxWidth(0.36f)
+                            .height(11.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(brush),
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .width(56.dp)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(brush),
+                )
+            }
+            if (idx < count - 1) {
+                HorizontalDivider(color = MaterialTheme.extraColors.border)
             }
         }
     }

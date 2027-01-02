@@ -8,7 +8,12 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -43,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +80,7 @@ import com.example.ui.QrScanUiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.OneStampAwayBanner
+import com.example.ui.components.ScanFeedback
 import com.example.ui.components.StampMateBody
 import com.example.ui.components.StampMateButton
 import com.example.ui.components.StampMateCard
@@ -198,24 +207,65 @@ fun OwnerQrScanScreen(
         val preview = scanState.preview
         val result = scanState.lastResult
 
+        LaunchedEffect(result) {
+            if (result != null) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (result.rewardUnlocked) {
+                    ScanFeedback.playRewardChime()
+                } else {
+                    ScanFeedback.playSuccessChime()
+                }
+            }
+        }
+
+        LaunchedEffect(scanState.error, invalidQr) {
+            if (scanState.error != null || invalidQr) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                ScanFeedback.playErrorTone()
+            }
+        }
+
         StampMateScreen(modifier = Modifier.padding(innerPadding)) {
             when {
                 result != null -> {
+                    var popStarted by remember(result) { mutableStateOf(false) }
+                    LaunchedEffect(result) { popStarted = true }
+                    val checkScale by animateFloatAsState(
+                        targetValue = if (popStarted) 1f else 0.55f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium,
+                        ),
+                        label = "scan_success_check_pop",
+                    )
+
                     StampMateCard(
                         containerColor = MaterialTheme.extraColors.success.copy(alpha = 0.08f),
-                        borderColor = MaterialTheme.extraColors.success.copy(alpha = 0.5f),
+                        borderColor = MaterialTheme.extraColors.success.copy(alpha = 0.55f),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(
-                                imageVector = if (result.rewardUnlocked) Icons.Filled.CardGiftcard else Icons.Filled.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.extraColors.success,
-                                modifier = Modifier.size(30.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .scale(checkScale)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.extraColors.success.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (result.rewardUnlocked) Icons.Filled.CardGiftcard else Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.extraColors.success,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 Text(
                                     text = if (result.rewardUnlocked) {
                                         "Reward unlocked!"
@@ -225,11 +275,21 @@ fun OwnerQrScanScreen(
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.extraColors.success,
                                 )
-                                Text(
-                                    text = "${result.stampCount}/${result.threshold} stamps · Streak ${result.currentStreak} \uD83D\uDD25",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    StatusPill(
+                                        text = "${result.stampCount}/${result.threshold} stamps",
+                                        containerColor = MaterialTheme.extraColors.success.copy(alpha = 0.18f),
+                                        contentColor = MaterialTheme.extraColors.success,
+                                    )
+                                    StatusPill(
+                                        text = "Streak ${result.currentStreak} \uD83D\uDD25",
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
                             }
                         }
                         if (result.oneStampAway && result.rewardTitle.isNotBlank()) {
@@ -488,6 +548,7 @@ fun OwnerQrScanScreen(
                                 else -> "Grant +$selectedStamps Stamp${if (selectedStamps == 1) "" else "s"}"
                             },
                             enabled = canGrant,
+                            loading = scanState.granting,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 val tokenToRedeem = preview.qrToken ?: return@StampMateButton

@@ -65,7 +65,7 @@ fun WelcomeScreen(
     StampMateScreen(modifier = modifier) {
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Hero brand header with the official Terracotta Stamp logo
+        // Hero brand header with the forest green & mint StampMate logo
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -75,12 +75,12 @@ fun WelcomeScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                shadowElevation = 6.dp,
-                border = BorderStroke(1.5.dp, MaterialTheme.extraColors.border),
+                shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.extraColors.border),
                 modifier = Modifier.size(92.dp),
             ) {
                 Image(
-                    painter = painterResource(R.drawable.logo_terracotta_monogram_1798707148755),
+                    painter = painterResource(R.drawable.img_stampmate_logo_1798890797892),
                     contentDescription = stringResource(R.string.cd_app_logo),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(92.dp),

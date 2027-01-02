@@ -635,8 +635,9 @@ fun OwnerRequestsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         StampMateButton(
-                            label = if (busy) "..." else "Approve (+$batchStamps)",
+                            label = if (busy) "Approving..." else "Approve (+$batchStamps)",
                             enabled = !busy,
+                            loading = busy,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 val spend = spendInput.toDoubleOrNull()
@@ -663,7 +664,7 @@ fun OwnerRequestsScreen(
             ownerState.streakRequests.forEach { sreq ->
                 val busy = ownerState.processingId == sreq.id
                 StampMateCard(
-                    borderColor = Color(0x88FF9E44),
+                    borderColor = MaterialTheme.extraColors.warning.copy(alpha = 0.55f),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -687,8 +688,8 @@ fun OwnerRequestsScreen(
                         }
                         StatusPill(
                             text = "Streak",
-                            containerColor = Color(0x28FF9E44),
-                            contentColor = Color(0xFFFFD166),
+                            containerColor = MaterialTheme.extraColors.warningContainer,
+                            contentColor = MaterialTheme.extraColors.warning,
                         )
                     }
                     Text(
@@ -701,8 +702,9 @@ fun OwnerRequestsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         StampMateButton(
-                            label = if (busy) "..." else "Approve streak (+1)",
+                            label = if (busy) "Approving..." else "Approve streak (+1)",
                             enabled = !busy,
+                            loading = busy,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onApproveStreak(sreq.id)
@@ -763,6 +765,7 @@ fun OwnerRequestsScreen(
                     StampMateButton(
                         label = if (busy) "Redeeming..." else "Confirm redemption",
                         enabled = !busy,
+                        loading = busy,
                         leadingIcon = Icons.Filled.CheckCircle,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -902,6 +905,7 @@ fun OwnerCustomersScreen(
     ownerState: OwnerUiState,
     onRefresh: () -> Unit,
     onSendInactiveReminders: (Int) -> Unit,
+    onOpenHelp: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     StampMateScreen(
@@ -933,6 +937,7 @@ fun OwnerCustomersScreen(
                 borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -945,10 +950,23 @@ fun OwnerCustomersScreen(
                         text = "Inactive-customer reminders",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (onOpenHelp != null) {
+                        TextButton(
+                            onClick = onOpenHelp,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = "Rules",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
                 Text(
-                    text = "${ownerState.stats.inactiveCustomers} customer(s) inactive for $days+ days. Opted-out customers or anyone reminded within 7 days are automatically skipped.",
+                    text = "${ownerState.stats.inactiveCustomers} customer(s) inactive for $days+ days.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.extraColors.muted,
                 )
