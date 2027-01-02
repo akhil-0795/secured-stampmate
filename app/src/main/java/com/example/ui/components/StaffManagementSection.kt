@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +41,7 @@ fun StaffManagementSection(
     onAddCashier: (String, String?) -> Unit,
     onToggleCashier: (String, Boolean) -> Unit,
     onRemoveCashier: (String) -> Unit,
+    onOpenHelp: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var emailInput by rememberSaveable { mutableStateOf("") }
@@ -51,6 +54,7 @@ fun StaffManagementSection(
 
     StampMateCard(modifier = modifier) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -63,10 +67,24 @@ fun StaffManagementSection(
                 text = "Staff & Cashiers",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
+            if (onOpenHelp != null) {
+                IconButton(
+                    onClick = onOpenHelp,
+                    modifier = Modifier.testTag("staff_help_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = "Cashier permissions help",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
         StampMateBody(
-            text = "Add helpers by their StampMate email. Active cashiers can only approve or reject pending stamp and streak requests—they cannot change offers, cooldowns, rewards, or staff.",
+            text = "Add helpers by their StampMate email (requests & QR only).",
             muted = true,
         )
 
@@ -100,7 +118,7 @@ fun StaffManagementSection(
 
         if (staffMembers.isEmpty()) {
             StampMateBody(
-                text = "No cashiers added yet. Ask your helper to create a StampMate account first, then add their email above.",
+                text = "No cashiers added yet.",
                 muted = true,
             )
         } else {

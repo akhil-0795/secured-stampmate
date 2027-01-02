@@ -108,7 +108,7 @@ fun CustomerStreakCard(
     val isBurning = effective.activeStreak > 0
 
     StampMateCard(
-        borderColor = if (isBurning) Color(0x88FF9E44) else MaterialTheme.extraColors.border,
+        borderColor = if (isBurning) MaterialTheme.extraColors.warning.copy(alpha = 0.55f) else MaterialTheme.extraColors.border,
         modifier = modifier,
     ) {
         Row(
@@ -144,7 +144,7 @@ fun CustomerStreakCard(
                         "Start a daily streak"
                     },
                     style = MaterialTheme.typography.titleLarge,
-                    color = if (isBurning) Color(0xFFFFD166) else MaterialTheme.colorScheme.onSurface,
+                    color = if (isBurning) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = when {
@@ -198,6 +198,7 @@ fun CustomerStreakCard(
                     else -> "Request streak at $selectedShopName"
                 },
                 enabled = !busy && !isPending,
+                loading = busy && !isPending,
                 leadingIcon = if (isPending) Icons.Filled.Schedule else Icons.Filled.LocalFireDepartment,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -213,6 +214,7 @@ fun CustomerStreakCard(
                         label = "Restore ${effective.restorableStreak} streak ($freeRestoresLeft free left)",
                         secondary = true,
                         enabled = !busy,
+                        loading = busy,
                         leadingIcon = Icons.Filled.Restore,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -347,10 +349,10 @@ fun ShopOffersCarousel(
             Icon(
                 imageVector = Icons.Filled.AutoAwesome,
                 contentDescription = null,
-                tint = Color(0xFFFFD166),
+                tint = MaterialTheme.extraColors.honey,
                 modifier = Modifier.size(20.dp),
             )
-            StampMateSectionLabel(text = "Offers & Festival Specials")
+            StampMateSectionLabel(text = "Exclusive Offers")
         }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -358,7 +360,7 @@ fun ShopOffersCarousel(
             items(offers, key = { it.id }) { offer ->
                 OfferBannerCard(
                     offer = offer,
-                    modifier = Modifier.size(width = 276.dp, height = 148.dp),
+                    modifier = Modifier.size(width = 272.dp, height = 144.dp),
                 )
             }
         }
@@ -370,23 +372,36 @@ fun OfferBannerCard(
     offer: ShopOfferRow,
     modifier: Modifier = Modifier,
 ) {
-    val gradient = if (offer.isFestival) {
-        Brush.linearGradient(listOf(Color(0xFF6B3A18), Color(0xFF3E1F0F)))
-    } else {
-        Brush.linearGradient(listOf(Color(0xFF2B241E), Color(0xFF1E1A16)))
+    val isDark = MaterialTheme.extraColors.isDark
+    val gradient = when {
+        offer.isFestival -> Brush.linearGradient(
+            listOf(MaterialTheme.extraColors.rewardStart, MaterialTheme.extraColors.rewardEnd),
+        )
+        else -> Brush.linearGradient(
+            listOf(MaterialTheme.extraColors.heroStart, MaterialTheme.extraColors.heroEnd),
+        )
     }
-    val borderColor = if (offer.isFestival) {
-        Color(0x99FFD166)
-    } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    val borderColor = when {
+        offer.isFestival -> Color.Transparent
+        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     }
-    val accent = if (offer.isFestival) Color(0xFFFFD166) else MaterialTheme.colorScheme.primary
+    val accent = when {
+        offer.isFestival -> Color.White
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val titleColor = if (offer.isFestival) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
+    val bodyColor = if (offer.isFestival) {
+        MaterialTheme.extraColors.festivalSoftText
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+    }
 
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.2.dp, borderColor),
-        shadowElevation = 3.dp,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 0.dp,
     ) {
         Column(
             modifier = Modifier
@@ -401,32 +416,32 @@ fun OfferBannerCard(
             ) {
                 StatusPill(
                     text = offer.badgeText?.takeIf { it.isNotBlank() }
-                        ?: if (offer.isFestival) "Festival Special" else "Offer",
+                        ?: if (offer.isFestival) "Festival Special" else "Exclusive Offer",
                     icon = if (offer.isFestival) Icons.Filled.Celebration else Icons.Filled.LocalOffer,
-                    containerColor = accent.copy(alpha = 0.18f),
-                    contentColor = accent,
+                    containerColor = if (offer.isFestival) Color.White.copy(alpha = 0.22f) else accent.copy(alpha = 0.14f),
+                    contentColor = if (offer.isFestival) Color.White else accent,
                 )
                 if (!offer.validUntil.isNullOrBlank()) {
                     Text(
                         text = "Until ${offer.validUntil}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFD9CBB8),
+                        color = bodyColor,
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = offer.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFFF6F0E8),
+                    color = titleColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!offer.description.isNullOrBlank()) {
                     Text(
                         text = offer.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFCBBBA8),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = bodyColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -434,7 +449,7 @@ fun OfferBannerCard(
             }
             Text(
                 text = offer.businessName,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -477,9 +492,9 @@ fun OwnerOffersManagerSection(
                     )
                 },
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = Color(0x33FFD166),
-                    selectedLabelColor = Color(0xFFFFD166),
-                    selectedLeadingIconColor = Color(0xFFFFD166),
+                    selectedContainerColor = MaterialTheme.extraColors.warning.copy(alpha = 0.18f),
+                    selectedLabelColor = MaterialTheme.extraColors.warning,
+                    selectedLeadingIconColor = MaterialTheme.extraColors.warning,
                 ),
                 modifier = Modifier.heightIn(min = 48.dp),
             )
@@ -538,6 +553,7 @@ fun OwnerOffersManagerSection(
         StampMateButton(
             label = if (saving) "Publishing..." else if (offerType == "festival") "Publish festival special" else "Publish shop offer",
             enabled = !saving && title.trim().isNotEmpty(),
+            loading = saving,
             leadingIcon = if (offerType == "festival") Icons.Filled.Celebration else Icons.Filled.LocalOffer,
             onClick = {
                 onCreateOffer(
@@ -568,8 +584,8 @@ fun OwnerOffersManagerSection(
                         text = offer.badgeText?.takeIf { it.isNotBlank() }
                             ?: if (offer.isFestival) "Festival" else "Offer",
                         icon = if (offer.isFestival) Icons.Filled.Celebration else Icons.Filled.LocalOffer,
-                        containerColor = if (offer.isFestival) Color(0x28FFD166) else MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = if (offer.isFestival) Color(0xFFFFD166) else MaterialTheme.colorScheme.primary,
+                        containerColor = if (offer.isFestival) MaterialTheme.extraColors.warning.copy(alpha = 0.16f) else MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = if (offer.isFestival) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.primary,
                     )
                     Text(
                         text = offer.title,

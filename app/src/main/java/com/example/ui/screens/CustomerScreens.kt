@@ -12,37 +12,54 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CardMembership
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -50,7 +67,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.domain.QR_TOKEN_TTL_SECONDS
+import kotlinx.coroutines.delay
 import com.example.R
 import com.example.data.CustomerPreferences
 import com.example.data.UserSession
@@ -62,11 +83,14 @@ import com.example.ui.CustomerUiState
 import com.example.ui.SimpleCoordinates
 import com.example.domain.WalletCardInput
 import com.example.domain.buildCustomerWalletSummary
+import com.example.ui.components.AppearanceCard
 import com.example.ui.components.CustomerQrDialog
 import com.example.ui.components.CustomerStreakCard
 import com.example.ui.components.CustomerWalletCard
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FirstStampGuideCard
 import com.example.ui.components.GmailInviteCard
+import com.example.ui.components.HistoryRowSkeleton
 import com.example.ui.components.InviteFriendCard
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.ReferralBonusBanner
@@ -80,6 +104,7 @@ import com.example.ui.components.StampMateField
 import com.example.ui.components.StampMateScreen
 import com.example.ui.components.StampMateSectionLabel
 import com.example.ui.components.StatusPill
+import com.example.ui.components.pressScaleFeedback
 import com.example.ui.hasCoarseLocationPermission
 import com.example.ui.readApproximateLocation
 import com.example.ui.theme.extraColors
@@ -94,6 +119,11 @@ fun CustomerCardsScreen(
     onDismissReferralBanner: () -> Unit = {},
     onRequestQrToken: () -> Unit = {},
     onClearQrToken: () -> Unit = {},
+    onOpenQrModal: ((String?) -> Unit)? = null,
+    onOpenHelp: (() -> Unit)? = null,
+    onOpenShops: (() -> Unit)? = null,
+    onOpenHistory: (() -> Unit)? = null,
+    onOpenScan: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -143,72 +173,59 @@ fun CustomerCardsScreen(
             }
         }
 
-        // Always-visible Stamp Wallet showing exact stamps, cards, rewards & what the customer owns (even at 0)
+        // Always-visible Stamp Wallet showing exact stamps, cards, rewards, streak & what the customer owns (even at 0)
         CustomerWalletCard(
             wallet = walletSummary,
             isSignedIn = session != null,
+            activeStreakCount = if (session != null) state.activeStreakCount else 0,
             onCardClick = if (session != null) { cardId ->
-                qrModalCardId = cardId
-                showQrModal = true
+                if (onOpenQrModal != null) {
+                    onOpenQrModal(cardId)
+                } else {
+                    qrModalCardId = cardId
+                    showQrModal = true
+                }
             } else {
                 null
             },
         )
 
-        // Instant QR stamp card (Option 1: owner/cashier scans customer QR)
-        StampMateCard(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.QrCode2,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = if (session != null) "Instant counter stamp" else "Instant counter stamp (Preview)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = when {
-                            session == null -> "Preview how you'll show your unique QR code to the shop owner."
-                            oneAwayCard != null -> "1 stamp away at ${oneAwayCard.businessName} — show your QR!"
-                            else -> "Show your unique QR code at the counter."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.extraColors.muted,
-                    )
-                }
-            }
-            StampMateButton(
-                label = if (session != null) "Show QR for Stamp" else "Preview My QR Code",
-                leadingIcon = Icons.Filled.QrCode2,
-                onClick = {
+        // Airy white QR action bar with deep forest green pill CTA & 60s countdown ring
+        TapToScanQrQuickBar(
+            subtitle = when {
+                session == null -> "Preview live counter code"
+                oneAwayCard != null -> "1 stamp away at ${oneAwayCard.businessName}"
+                else -> "Show live code at counter"
+            },
+            pillLabel = if (session != null) "Show QR" else "Preview",
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (onOpenQrModal != null) {
+                    onOpenQrModal(oneAwayCard?.id)
+                } else {
                     qrModalCardId = oneAwayCard?.id
                     showQrModal = true
-                },
-                testTag = "show_customer_qr_button",
-            )
-        }
+                }
+            },
+            testTag = "show_customer_qr_button",
+        )
+
+        // Minimal neutral-gray quick-action icon row
+        QuickActionGrid(
+            onScan = {
+                if (onOpenScan != null) {
+                    onOpenScan()
+                } else if (onOpenQrModal != null) {
+                    onOpenQrModal(oneAwayCard?.id)
+                } else {
+                    qrModalCardId = oneAwayCard?.id
+                    showQrModal = true
+                }
+            },
+            onShops = onOpenShops,
+            onHistory = onOpenHistory,
+            onHelp = onOpenHelp,
+        )
 
         if (session != null) {
             CustomerStreakCard(
@@ -256,23 +273,43 @@ fun CustomerCardsScreen(
                     containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
                     borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
                 ) {
-                    Text(
-                        text = state.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = state.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
             if (activeCards.isEmpty() && !state.loadingCards) {
-                EmptyStateCard(
-                    icon = Icons.Filled.CardMembership,
-                    title = stringResource(R.string.cards_empty_title),
-                    message = "Show your unique QR code above so a shop owner or cashier can scan it and stamp your card.",
+                FirstStampGuideCard(
+                    onOpenQr = {
+                        if (onOpenQrModal != null) {
+                            onOpenQrModal(null)
+                        } else {
+                            qrModalCardId = null
+                            showQrModal = true
+                        }
+                    },
+                    onOpenHelp = onOpenHelp,
+                    isPreview = false,
                 )
             } else {
                 activeCards.forEach { card ->
                     val unlocked = card.unlockedRewardId != null || card.status == "reward_unlocked"
                     StampCard(
+                        cardKey = card.id,
                         shopName = card.businessName,
                         rewardName = card.rewardTitle,
                         stamps = card.stampCount,
@@ -281,8 +318,12 @@ fun CustomerCardsScreen(
                         isPending = card.hasPendingRequest && !unlocked,
                         isRewardUnlocked = unlocked,
                         onShowQr = {
-                            qrModalCardId = card.id
-                            showQrModal = true
+                            if (onOpenQrModal != null) {
+                                onOpenQrModal(card.id)
+                            } else {
+                                qrModalCardId = card.id
+                                showQrModal = true
+                            }
                         },
                     )
                 }
@@ -320,10 +361,27 @@ fun CustomerCardsScreen(
                 }
             }
         } else {
-            EmptyStateCard(
-                icon = Icons.Filled.CardMembership,
-                title = stringResource(R.string.cards_empty_title),
-                message = "Sign in to get your unique QR code — show it at the counter so the shop owner can stamp your card.",
+            CustomerStreakCard(
+                streaks = emptyList(),
+                shops = state.shops,
+                pendingShopIds = emptySet(),
+                busy = false,
+                message = null,
+                error = null,
+                onRequestStreak = {},
+                onRestoreStreak = {},
+            )
+            FirstStampGuideCard(
+                onOpenQr = {
+                    if (onOpenQrModal != null) {
+                        onOpenQrModal(null)
+                    } else {
+                        qrModalCardId = null
+                        showQrModal = true
+                    }
+                },
+                onOpenHelp = onOpenHelp,
+                isPreview = true,
             )
             StampMateButton(
                 label = stringResource(
@@ -336,19 +394,20 @@ fun CustomerCardsScreen(
             if (showDemo) {
                 StampMateBody(text = stringResource(R.string.cards_example_note), muted = true)
                 StampCard(
+                    cardKey = "demo_preview_card",
                     shopName = stringResource(R.string.cards_example_shop),
                     rewardName = stringResource(R.string.cards_example_reward),
                     stamps = stamps,
-                    threshold = 4,
+                    threshold = 10,
                     cycleLabel = "Demo",
                 )
                 StampMateButton(
                     label = stringResource(
-                        if (stamps == 4) R.string.cards_reset_example else R.string.cards_add_example_stamp
+                        if (stamps == 10) R.string.cards_reset_example else R.string.cards_add_example_stamp
                     ),
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        stamps = if (stamps == 4) 0 else stamps + 1
+                        stamps = if (stamps == 10) 0 else stamps + 1
                     },
                     testTag = "add_example_stamp_button",
                 )
@@ -537,11 +596,23 @@ fun CustomerDiscoverScreen(
                 containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
                 borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
             ) {
-                Text(
-                    text = state.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = state.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
         if (filtered.isEmpty() && !state.loadingShops) {
@@ -687,7 +758,7 @@ fun CustomerHistoryScreen(
             return@StampMateScreen
         }
         if (state.loadingHistory && state.history.isEmpty()) {
-            ShimmerCardSkeleton(count = 3)
+            HistoryRowSkeleton(count = 4)
         }
         if (state.error != null) {
             StampMateCard { StampMateBody(text = state.error) }
@@ -699,68 +770,80 @@ fun CustomerHistoryScreen(
                 message = "Your stamp requests, approvals, unlocked rewards, and redemptions will appear here.",
             )
         } else {
-            state.history.forEach { event ->
-                val isPositive = event.status in setOf("approved", "unlocked", "redeemed")
-                val isPending = event.status == "pending"
-                StampMateCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            Column(modifier = Modifier.fillMaxWidth()) {
+                state.history.forEachIndexed { index, event ->
+                    val isPositive = event.status in setOf("approved", "unlocked", "redeemed")
+                    val isPending = event.status == "pending"
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        MonogramAvatar(name = event.businessName, size = 40.dp)
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MonogramAvatar(name = event.businessName, size = 40.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = event.businessName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = event.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            StatusPill(
+                                text = event.status.replaceFirstChar { it.uppercase() },
+                                icon = when {
+                                    isPositive -> Icons.Filled.Verified
+                                    isPending -> Icons.Filled.Schedule
+                                    else -> Icons.Filled.ErrorOutline
+                                },
+                                containerColor = when {
+                                    isPositive -> MaterialTheme.extraColors.success.copy(alpha = 0.14f)
+                                    isPending -> MaterialTheme.extraColors.warning.copy(alpha = 0.14f)
+                                    else -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+                                },
+                                contentColor = when {
+                                    isPositive -> MaterialTheme.extraColors.success
+                                    isPending -> MaterialTheme.extraColors.warning
+                                    else -> MaterialTheme.colorScheme.error
+                                },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 52.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = event.businessName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = event.title,
+                                text = event.subtitle,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                        StatusPill(
-                            text = event.status.replaceFirstChar { it.uppercase() },
-                            icon = when {
-                                isPositive -> Icons.Filled.Verified
-                                isPending -> Icons.Filled.Schedule
-                                else -> null
-                            },
-                            containerColor = when {
-                                isPositive -> MaterialTheme.extraColors.success.copy(alpha = 0.14f)
-                                isPending -> MaterialTheme.extraColors.warning.copy(alpha = 0.14f)
-                                else -> MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
-                            },
-                            contentColor = when {
-                                isPositive -> MaterialTheme.extraColors.success
-                                isPending -> MaterialTheme.extraColors.warning
-                                else -> MaterialTheme.colorScheme.error
-                            },
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = event.subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.extraColors.muted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (event.timestamp.isNotBlank()) {
-                            Text(
-                                text = formatShortTimestamp(event.timestamp),
-                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.extraColors.muted,
+                                modifier = Modifier.weight(1f),
                             )
+                            if (event.timestamp.isNotBlank()) {
+                                Text(
+                                    text = formatShortTimestamp(event.timestamp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.extraColors.muted,
+                                )
+                            }
                         }
+                    }
+                    if (index < state.history.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.extraColors.border)
                     }
                 }
             }
@@ -776,11 +859,14 @@ fun CustomerProfileScreen(
     onUpdatePreferences: (CustomerPreferences) -> Unit,
     onLocationGranted: (SimpleCoordinates?) -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenHelp: (() -> Unit)? = null,
     onSelectReferralShop: (String) -> Unit = {},
     onApplyReferralCode: (String, String?) -> Unit = { _, _ -> },
     onClearReferralFeedback: () -> Unit = {},
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
+    darkTheme: Boolean = true,
+    onToggleTheme: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     StampMateScreen(modifier = modifier) {
@@ -879,6 +965,19 @@ fun CustomerProfileScreen(
             )
         }
 
+        AppearanceCard(
+            darkTheme = darkTheme,
+            onToggleTheme = onToggleTheme,
+        )
+
+        if (onOpenHelp != null) {
+            HelpEntryCard(
+                subtitle = "Live QR, streaks, rewards & referral rules",
+                onClick = onOpenHelp,
+                testTag = "customer_profile_help_button",
+            )
+        }
+
         GmailInviteCard(
             referralCode = if (session != null) state.referral.referralCode.takeIf { it.isNotBlank() } else null,
         )
@@ -936,5 +1035,208 @@ fun StatusBadge(
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = textColor,
         )
+    }
+}
+
+@Composable
+private fun QuickActionGrid(
+    onScan: () -> Unit,
+    onShops: (() -> Unit)?,
+    onHistory: (() -> Unit)?,
+    onHelp: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        QuickActionTile(
+            icon = Icons.Filled.QrCodeScanner,
+            label = "Scan",
+            onClick = onScan,
+            testTag = "quick_action_scan",
+            modifier = Modifier.weight(1f),
+        )
+        if (onShops != null) {
+            QuickActionTile(
+                icon = Icons.Filled.Storefront,
+                label = "Shops",
+                onClick = onShops,
+                testTag = "quick_action_shops",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (onHistory != null) {
+            QuickActionTile(
+                icon = Icons.Filled.Schedule,
+                label = "History",
+                onClick = onHistory,
+                testTag = "quick_action_history",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (onHelp != null) {
+            QuickActionTile(
+                icon = Icons.AutoMirrored.Filled.HelpOutline,
+                label = "Help",
+                onClick = onHelp,
+                testTag = "quick_action_help",
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp)
+            .testTag(testTag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.extraColors.subtleSurface,
+            modifier = Modifier.size(52.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(23.dp),
+                )
+            }
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TapToScanQrQuickBar(
+    subtitle: String,
+    pillLabel: String,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val totalTtl = QR_TOKEN_TTL_SECONDS.coerceAtLeast(15)
+    var remainingSeconds by remember { mutableIntStateOf(totalTtl) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            remainingSeconds = if (remainingSeconds <= 1) totalTtl else remainingSeconds - 1
+        }
+    }
+
+    val targetFraction = (remainingSeconds.toFloat() / totalTtl.toFloat()).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = 880, easing = LinearEasing),
+        label = "quick_qr_ring",
+    )
+
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.extraColors.border),
+        shadowElevation = 0.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .pressScaleFeedback(interactionSource, pressedScale = 0.98f)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Subtle 60s refresh ring + QR icon inside a neutral-gray circle
+            Box(
+                modifier = Modifier.size(44.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    progress = { animatedProgress },
+                    modifier = Modifier.size(44.dp),
+                    color = if (remainingSeconds <= 10) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.extraColors.subtleSurface,
+                    strokeWidth = 3.dp,
+                    strokeCap = StrokeCap.Round,
+                )
+                Icon(
+                    imageVector = Icons.Filled.QrCode2,
+                    contentDescription = "Show QR code",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Refreshes in ${remainingSeconds}s",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = if (remainingSeconds <= 10) MaterialTheme.extraColors.warning else MaterialTheme.extraColors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // Compact deep forest green pill button (34.dp height, 14.dp horizontal padding; parent row is >= 66.dp tap target)
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primary,
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .height(34.dp)
+                        .padding(horizontal = 14.dp),
+                ) {
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }

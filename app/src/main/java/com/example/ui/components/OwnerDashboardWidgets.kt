@@ -63,7 +63,7 @@ fun TodayAtAGlanceRow(
     hasLiveStats: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val tertiaryAccent = Color(0xFFF59E0B)
+    val tertiaryAccent = MaterialTheme.extraColors.warning
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -169,8 +169,8 @@ fun OwnerInsightsGrid(
     hasLiveStats: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val streakColor = Color(0xFFFF7A29)
-    val nudgeColor = Color(0xFFF59E0B)
+    val streakColor = MaterialTheme.extraColors.warning
+    val nudgeColor = MaterialTheme.extraColors.warning
     val referralColor = MaterialTheme.colorScheme.primary
 
     Column(
@@ -648,7 +648,7 @@ fun RecentCounterActivityCard(
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
                                     color = if (roleLabel == "Cashier") {
-                                        Color(0xFF0EA5E9).copy(alpha = 0.14f)
+                                        MaterialTheme.extraColors.info.copy(alpha = 0.14f)
                                     } else {
                                         MaterialTheme.extraColors.subtleSurface
                                     },
@@ -656,7 +656,7 @@ fun RecentCounterActivityCard(
                                     Text(
                                         text = roleLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = if (roleLabel == "Cashier") Color(0xFF0284C7) else mutedColor,
+                                        color = if (roleLabel == "Cashier") MaterialTheme.extraColors.info else mutedColor,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     )
                                 }
@@ -686,7 +686,7 @@ private fun activityBadgeColors(eventType: String): Pair<Color, Color> = when (e
     "reverse_stamp_transaction", "reject_stamp_request" ->
         MaterialTheme.colorScheme.error.copy(alpha = 0.14f) to MaterialTheme.colorScheme.error
     "referral_bonus_awarded" ->
-        Color(0xFF8B5CF6).copy(alpha = 0.15f) to Color(0xFF7C3AED)
+        MaterialTheme.extraColors.accentViolet.copy(alpha = 0.15f) to MaterialTheme.extraColors.accentViolet
     "referral_bonus_capped" ->
         MaterialTheme.extraColors.warning.copy(alpha = 0.16f) to MaterialTheme.extraColors.warning
     else ->

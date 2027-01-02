@@ -2,6 +2,23 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -9,26 +26,34 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CardMembership
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +65,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -67,13 +93,24 @@ import com.example.R
 import com.example.data.CustomerPreferences
 import com.example.domain.AuthMode
 import com.example.domain.Role
+import com.example.domain.isOneStampAway
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.components.CustomerQrDialog
 import com.example.ui.components.FloatingStreakOverlay
+import com.example.ui.components.HeaderStreakPill
+import com.example.ui.components.MonogramAvatar
+import com.example.ui.components.PremiumNavItem
+import com.example.ui.components.PremiumTabScrollSpec
 import com.example.ui.components.StampMateBody
 import com.example.ui.components.StampMateButton
 import com.example.ui.components.StampMateCard
+import com.example.ui.components.StampMateFloatingBottomBar
 import com.example.ui.components.StampMateScreen
 import com.example.ui.components.StatusPill
 import com.example.ui.components.StreakDetailsDialog
+import com.example.ui.components.TopBarGlassAction
+import com.example.ui.components.premiumPagerTransition
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CustomerCardsScreen
 import com.example.ui.screens.CustomerDiscoverScreen
@@ -81,6 +118,8 @@ import com.example.ui.screens.CustomerHistoryScreen
 import com.example.ui.screens.CustomerNotificationsScreen
 import com.example.ui.screens.CustomerProfileScreen
 import com.example.ui.screens.CustomerScanScreen
+import com.example.ui.screens.HelpRole
+import com.example.ui.screens.HelpScreen
 import com.example.ui.screens.OwnerCustomersScreen
 import com.example.ui.screens.OwnerDashboardScreen
 import com.example.ui.screens.OwnerProfileScreen
@@ -88,6 +127,7 @@ import com.example.ui.screens.OwnerProgramScreen
 import com.example.ui.screens.OwnerQrScanScreen
 import com.example.ui.screens.OwnerRequestsScreen
 import com.example.ui.screens.WelcomeScreen
+import com.example.ui.theme.BottomNavLabelStyle
 import com.example.ui.theme.extraColors
 import kotlinx.serialization.Serializable
 
@@ -122,11 +162,27 @@ private enum class OwnerTab(
 }
 
 @Composable
-fun StampMateApp(viewModel: AppViewModel) {
+fun StampMateApp(
+    viewModel: AppViewModel,
+    darkTheme: Boolean = true,
+    onToggleTheme: (Boolean) -> Unit = {},
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    when (state.activeRole) {
-        null -> AuthFlow(
+    AnimatedContent(
+        targetState = state.activeRole,
+        transitionSpec = {
+            (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 16 })
+                .togetherWith(
+                    fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 24 },
+                )
+        },
+        label = "role_mode_transition",
+    ) { activeRole ->
+        when (activeRole) {
+            null -> AuthFlow(
             state = state,
             onEnterPreview = viewModel::enterPreview,
             onSubmitAuth = viewModel::submitAuth,
@@ -135,6 +191,8 @@ fun StampMateApp(viewModel: AppViewModel) {
         )
         Role.CUSTOMER -> CustomerTabsScaffold(
             state = state,
+            darkTheme = darkTheme,
+            onToggleTheme = onToggleTheme,
             onRefreshShops = viewModel::refreshShops,
             onRefreshCards = viewModel::refreshCustomerCards,
             onRefreshHistory = viewModel::refreshCustomerHistory,
@@ -163,6 +221,8 @@ fun StampMateApp(viewModel: AppViewModel) {
         )
         Role.OWNER -> OwnerTabsScaffold(
             state = state,
+            darkTheme = darkTheme,
+            onToggleTheme = onToggleTheme,
             onRefresh = viewModel::refreshOwnerData,
             onRegisterBusiness = viewModel::registerBusiness,
             onUpdateBusiness = viewModel::updateBusinessProfile,
@@ -190,6 +250,7 @@ fun StampMateApp(viewModel: AppViewModel) {
             onLeavePreview = viewModel::leaveRole,
             onSignOut = viewModel::signOut,
         )
+        }
     }
 }
 
@@ -207,6 +268,22 @@ private fun AuthFlow(
     NavHost(
         navController = navController,
         startDestination = WelcomeRoute,
+        enterTransition = {
+            fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)) +
+                slideInHorizontally(animationSpec = tween(280, easing = FastOutSlowInEasing)) { it / 4 }
+        },
+        exitTransition = {
+            fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
+                slideOutHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { -it / 6 }
+        },
+        popEnterTransition = {
+            fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
+                slideInHorizontally(animationSpec = tween(260, easing = FastOutSlowInEasing)) { -it / 6 }
+        },
+        popExitTransition = {
+            fadeOut(animationSpec = tween(240, easing = FastOutSlowInEasing)) +
+                slideOutHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) { it / 4 }
+        },
     ) {
         composable<WelcomeRoute> {
             Scaffold(
@@ -271,6 +348,8 @@ private fun AuthFlow(
 @Composable
 private fun CustomerTabsScaffold(
     state: AppUiState,
+    darkTheme: Boolean,
+    onToggleTheme: (Boolean) -> Unit,
     onRefreshShops: () -> Unit,
     onRefreshCards: () -> Unit,
     onRefreshHistory: () -> Unit,
@@ -304,20 +383,52 @@ private fun CustomerTabsScaffold(
     val coroutineScope = rememberCoroutineScope()
     val currentTab = CustomerTab.entries[pagerState.currentPage]
     var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showHelp by rememberSaveable { mutableStateOf(false) }
     var showStreakDialog by rememberSaveable { mutableStateOf(false) }
+    var showQrModal by rememberSaveable { mutableStateOf(false) }
+    var qrModalCardId by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(currentTab, state.session?.userId) {
-        if (state.session != null && currentTab == CustomerTab.CARDS && !showNotifications) {
+        if (state.session != null && currentTab == CustomerTab.CARDS && !showNotifications && !showHelp) {
             onRefreshCards()
+            onRefreshStreaks()
         }
     }
+
+    AnimatedContent(
+        targetState = showHelp,
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 })
+                    .togetherWith(fadeOut(tween(180, easing = FastOutSlowInEasing)))
+            } else {
+                fadeIn(tween(220, easing = FastOutSlowInEasing))
+                    .togetherWith(
+                        fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 },
+                    )
+            }
+        },
+        label = "customer_help_transition",
+    ) { helpVisible ->
+        if (helpVisible) {
+            HelpScreen(
+                role = HelpRole.CUSTOMER,
+                onBack = { showHelp = false },
+            )
+            return@AnimatedContent
+        }
 
     BackHandler(enabled = showNotifications || currentTab != CustomerTab.CARDS) {
         if (showNotifications) {
             showNotifications = false
         } else {
             coroutineScope.launch {
-                pagerState.animateScrollToPage(CustomerTab.CARDS.ordinal)
+                pagerState.animateScrollToPage(
+                    CustomerTab.CARDS.ordinal,
+                    animationSpec = PremiumTabScrollSpec,
+                )
             }
         }
     }
@@ -331,16 +442,74 @@ private fun CustomerTabsScaffold(
             topBar = {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = if (showNotifications) {
-                                stringResource(R.string.notifications_title)
+                        AnimatedContent(
+                            targetState = if (showNotifications) "NOTIFICATIONS" else currentTab.name,
+                            transitionSpec = {
+                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 3 })
+                                    .togetherWith(
+                                        fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 4 },
+                                    )
+                            },
+                            label = "customer_topbar_title",
+                        ) { key ->
+                            if (key == "NOTIFICATIONS") {
+                                Text(
+                                    text = stringResource(R.string.notifications_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                            } else if (key == CustomerTab.CARDS.name) {
+                                val firstName = state.session?.email
+                                    ?.substringBefore('@')
+                                    ?.replace(Regex("[._\\-0-9]+"), " ")
+                                    ?.trim()
+                                    ?.split(Regex("\\s+"))
+                                    ?.firstOrNull()
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.replaceFirstChar { it.uppercase() }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    MonogramAvatar(
+                                        name = firstName ?: "S",
+                                        size = 38.dp,
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column {
+                                        Text(
+                                            text = if (firstName != null) "Hello, $firstName" else "Hello there",
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "StampMate Rewards",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.extraColors.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             } else {
-                                stringResource(currentTab.labelRes)
+                                val tab = CustomerTab.valueOf(key)
+                                Text(
+                                    text = stringResource(tab.labelRes),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                )
                             }
-                        )
+                        }
                     },
                     navigationIcon = {
-                        if (showNotifications) {
+                        AnimatedVisibility(
+                            visible = showNotifications,
+                            enter = fadeIn(tween(180)) + slideInHorizontally(tween(220)) { -it / 2 },
+                            exit = fadeOut(tween(140)) + slideOutHorizontally(tween(180)) { -it / 2 },
+                        ) {
                             IconButton(
                                 onClick = { showNotifications = false },
                                 modifier = Modifier.testTag("notifications_back_button"),
@@ -354,114 +523,102 @@ private fun CustomerTabsScaffold(
                     },
                     actions = {
                         if (!showNotifications) {
-                            val unread = state.customer.unreadNotificationsCount
-                            IconButton(
+                            HeaderStreakPill(
+                                streakCount = if (state.session != null) state.customer.activeStreakCount else 0,
+                                onClick = {
+                                    onClearStreakFeedback()
+                                    showStreakDialog = true
+                                },
+                                modifier = Modifier.padding(end = 2.dp),
+                            )
+                            TopBarGlassAction(
+                                icon = Icons.AutoMirrored.Filled.HelpOutline,
+                                contentDescription = "How it works",
+                                onClick = { showHelp = true },
+                                testTag = "customer_help_button",
+                            )
+                            TopBarGlassAction(
+                                icon = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                contentDescription = if (darkTheme) "Switch to light mode" else "Switch to dark mode",
+                                onClick = { onToggleTheme(!darkTheme) },
+                                testTag = "customer_theme_toggle_button",
+                            )
+                            TopBarGlassAction(
+                                icon = Icons.Filled.Notifications,
+                                contentDescription = stringResource(R.string.cd_notifications),
                                 onClick = { showNotifications = true },
-                                modifier = Modifier.testTag("customer_notifications_button"),
-                            ) {
-                                BadgedBox(
-                                    badge = {
-                                        if (unread > 0) {
-                                            Badge { Text(text = if (unread > 9) "9+" else unread.toString()) }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Notifications,
-                                        contentDescription = stringResource(R.string.cd_notifications),
-                                    )
-                                }
-                            }
+                                badgeCount = state.customer.unreadNotificationsCount,
+                                testTag = "customer_notifications_button",
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                        actionIconContentColor = MaterialTheme.colorScheme.onSurface,
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                        actionIconContentColor = MaterialTheme.colorScheme.onBackground,
                     ),
                 )
             },
+            floatingActionButton = {
+                AnimatedVisibility(
+                    visible = !showNotifications && currentTab != CustomerTab.SCAN,
+                    enter = fadeIn(tween(200)) +
+                        scaleIn(
+                            initialScale = 0.82f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        ),
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f, animationSpec = tween(140)),
+                ) {
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            qrModalCardId = null
+                            showQrModal = true
+                        },
+                        shape = RoundedCornerShape(50),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.QrCode2,
+                                contentDescription = null,
+                            )
+                        },
+                        text = { Text(text = if (state.session != null) "Show QR" else "Preview QR") },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.testTag("customer_fab_show_qr"),
+                    )
+                }
+            },
             bottomBar = {
-                if (!useRail && !showNotifications) {
-                    androidx.compose.foundation.layout.Column {
-                        HorizontalDivider(color = MaterialTheme.extraColors.border)
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                        ) {
-                            CustomerTab.entries.forEach { tab ->
-                                val selected = tab == currentTab
-                                val label = stringResource(tab.labelRes)
-                                if (tab == CustomerTab.SCAN) {
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            coroutineScope.launch {
-                                                pagerState.animateScrollToPage(tab.ordinal)
-                                            }
-                                        },
-                                        icon = {
-                                            androidx.compose.material3.Surface(
-                                                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                shadowElevation = if (selected) 4.dp else 2.dp,
-                                                modifier = Modifier.padding(vertical = 2.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = tab.icon,
-                                                    contentDescription = label,
-                                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                                )
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = label,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                            unselectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                                        ),
-                                        modifier = Modifier.testTag(tab.testTag),
-                                    )
-                                } else {
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = {
-                                            coroutineScope.launch {
-                                                pagerState.animateScrollToPage(tab.ordinal)
-                                            }
-                                        },
-                                        icon = { Icon(tab.icon, contentDescription = label) },
-                                        label = {
-                                            Text(
-                                                text = label,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            unselectedIconColor = MaterialTheme.extraColors.muted,
-                                            unselectedTextColor = MaterialTheme.extraColors.muted,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        ),
-                                        modifier = Modifier.testTag(tab.testTag),
-                                    )
-                                }
-                            }
-                        }
+                AnimatedVisibility(
+                    visible = !useRail && !showNotifications,
+                    enter = fadeIn(tween(220)) + slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 },
+                    exit = fadeOut(tween(160)) + slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 2 },
+                ) {
+                    val navItems = CustomerTab.entries.map { tab ->
+                        PremiumNavItem(
+                            label = stringResource(tab.labelRes),
+                            icon = tab.icon,
+                            testTag = tab.testTag,
+                            isHeroCenter = tab == CustomerTab.SCAN,
+                        )
                     }
+                    StampMateFloatingBottomBar(
+                        items = navItems,
+                        pagerState = pagerState,
+                        onSelect = { targetPage ->
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(
+                                    targetPage,
+                                    animationSpec = PremiumTabScrollSpec,
+                                )
+                            }
+                        },
+                    )
                 }
             },
         ) { innerPadding ->
@@ -481,7 +638,10 @@ private fun CustomerTabsScaffold(
                                 selected = selected,
                                 onClick = {
                                     coroutineScope.launch {
-                                        pagerState.animateScrollToPage(tab.ordinal)
+                                        pagerState.animateScrollToPage(
+                                            tab.ordinal,
+                                            animationSpec = PremiumTabScrollSpec,
+                                        )
                                     }
                                 },
                                 icon = { Icon(tab.icon, contentDescription = label) },
@@ -501,84 +661,145 @@ private fun CustomerTabsScaffold(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    if (showNotifications) {
-                        CustomerNotificationsScreen(
-                            session = state.session,
-                            state = state.customer,
-                            onRefresh = onRefreshNotifications,
-                            onMarkRead = onMarkNotificationRead,
-                            onMarkAllRead = onMarkAllNotificationsRead,
-                            onBack = { showNotifications = false },
-                        )
-                    } else {
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("customer_tabs_pager"),
-                        ) { page ->
-                            when (CustomerTab.entries[page]) {
-                                CustomerTab.CARDS -> CustomerCardsScreen(
-                                    session = state.session,
-                                    state = state.customer,
-                                    onRefresh = {
-                                        onRefreshCards()
-                                        onRefreshStreaks()
-                                        onRefreshOffers()
-                                        onRefreshReferral()
-                                    },
-                                    onRequestStreak = onRequestStreak,
-                                    onRestoreStreak = onRestoreStreak,
-                                    onDismissReferralBanner = onDismissReferralBanner,
-                                    onRequestQrToken = onRequestQrToken,
-                                    onClearQrToken = onClearQrToken,
-                                )
-                                CustomerTab.DISCOVER -> CustomerDiscoverScreen(
-                                    state = state.customer,
-                                    onRefresh = {
-                                        onRefreshShops()
-                                        onRefreshOffers()
-                                    },
-                                    onLocationUpdated = onLocationUpdated,
-                                )
-                                CustomerTab.SCAN -> {
-                                    if (pagerState.currentPage == CustomerTab.SCAN.ordinal) {
-                                        CustomerScanScreen(
+                    AnimatedContent(
+                        targetState = showNotifications,
+                        transitionSpec = {
+                            if (targetState) {
+                                (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 })
+                                    .togetherWith(
+                                        fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                                            slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 8 },
+                                    )
+                            } else {
+                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 8 })
+                                    .togetherWith(
+                                        fadeOut(tween(190, easing = FastOutSlowInEasing)) +
+                                            slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 },
+                                    )
+                            }
+                        },
+                        label = "customer_notifications_transition",
+                    ) { notificationsVisible ->
+                        if (notificationsVisible) {
+                            CustomerNotificationsScreen(
+                                session = state.session,
+                                state = state.customer,
+                                onRefresh = onRefreshNotifications,
+                                onMarkRead = onMarkNotificationRead,
+                                onMarkAllRead = onMarkAllNotificationsRead,
+                                onBack = { showNotifications = false },
+                            )
+                        } else {
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("customer_tabs_pager"),
+                            ) { page ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .premiumPagerTransition(pagerState, page),
+                                ) {
+                                    when (CustomerTab.entries[page]) {
+                                        CustomerTab.CARDS -> CustomerCardsScreen(
+                                            session = state.session,
                                             state = state.customer,
-                                            onValidShopScanned = onValidShopScanned,
-                                            onClearScanFeedback = onClearScanFeedback,
+                                            onRefresh = {
+                                                onRefreshCards()
+                                                onRefreshStreaks()
+                                                onRefreshOffers()
+                                                onRefreshReferral()
+                                            },
+                                            onRequestStreak = onRequestStreak,
+                                            onRestoreStreak = onRestoreStreak,
+                                            onDismissReferralBanner = onDismissReferralBanner,
+                                            onRequestQrToken = onRequestQrToken,
+                                            onClearQrToken = onClearQrToken,
+                                            onOpenQrModal = { cardId ->
+                                                qrModalCardId = cardId
+                                                showQrModal = true
+                                            },
+                                            onOpenHelp = { showHelp = true },
+                                            onOpenShops = {
+                                                coroutineScope.launch {
+                                                    pagerState.animateScrollToPage(
+                                                        CustomerTab.DISCOVER.ordinal,
+                                                        animationSpec = PremiumTabScrollSpec,
+                                                    )
+                                                }
+                                            },
+                                            onOpenHistory = {
+                                                coroutineScope.launch {
+                                                    pagerState.animateScrollToPage(
+                                                        CustomerTab.HISTORY.ordinal,
+                                                        animationSpec = PremiumTabScrollSpec,
+                                                    )
+                                                }
+                                            },
+                                            onOpenScan = {
+                                                coroutineScope.launch {
+                                                    pagerState.animateScrollToPage(
+                                                        CustomerTab.SCAN.ordinal,
+                                                        animationSpec = PremiumTabScrollSpec,
+                                                    )
+                                                }
+                                            },
                                         )
-                                    } else {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.QrCode2,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.extraColors.muted,
-                                            )
+                                        CustomerTab.DISCOVER -> CustomerDiscoverScreen(
+                                            state = state.customer,
+                                            onRefresh = {
+                                                onRefreshShops()
+                                                onRefreshOffers()
+                                            },
+                                            onLocationUpdated = onLocationUpdated,
+                                        )
+                                        CustomerTab.SCAN -> {
+                                            if (pagerState.currentPage == CustomerTab.SCAN.ordinal) {
+                                                CustomerScanScreen(
+                                                    state = state.customer,
+                                                    onValidShopScanned = onValidShopScanned,
+                                                    onClearScanFeedback = onClearScanFeedback,
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.QrCode2,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.extraColors.muted,
+                                                    )
+                                                }
+                                            }
                                         }
+                                        CustomerTab.HISTORY -> CustomerHistoryScreen(
+                                            session = state.session,
+                                            state = state.customer,
+                                            onRefresh = onRefreshHistory,
+                                        )
+                                        CustomerTab.PROFILE -> CustomerProfileScreen(
+                                            session = state.session,
+                                            state = state.customer,
+                                            onRefreshPreferences = onRefreshPreferences,
+                                            onUpdatePreferences = onUpdatePreferences,
+                                            onLocationGranted = onLocationUpdated,
+                                            onOpenNotifications = { showNotifications = true },
+                                            onOpenHelp = { showHelp = true },
+                                            onSelectReferralShop = onSelectReferralShop,
+                                            onApplyReferralCode = onApplyReferralCode,
+                                            onClearReferralFeedback = onClearReferralFeedback,
+                                            onLeavePreview = onLeavePreview,
+                                            onSignOut = onSignOut,
+                                            darkTheme = darkTheme,
+                                            onToggleTheme = onToggleTheme,
+                                        )
                                     }
                                 }
-                                CustomerTab.HISTORY -> CustomerHistoryScreen(
-                                    session = state.session,
-                                    state = state.customer,
-                                    onRefresh = onRefreshHistory,
-                                )
-                                CustomerTab.PROFILE -> CustomerProfileScreen(
-                                    session = state.session,
-                                    state = state.customer,
-                                    onRefreshPreferences = onRefreshPreferences,
-                                    onUpdatePreferences = onUpdatePreferences,
-                                    onLocationGranted = onLocationUpdated,
-                                    onOpenNotifications = { showNotifications = true },
-                                    onSelectReferralShop = onSelectReferralShop,
-                                    onApplyReferralCode = onApplyReferralCode,
-                                    onClearReferralFeedback = onClearReferralFeedback,
-                                    onLeavePreview = onLeavePreview,
-                                    onSignOut = onSignOut,
-                                )
                             }
                         }
                     }
@@ -598,6 +819,37 @@ private fun CustomerTabsScaffold(
         }
     }
 
+    if (showQrModal) {
+        val activeCards = state.customer.cards.filter { it.status != "completed" }
+        val oneAwayCard = activeCards.firstOrNull { card ->
+            val unlocked = card.unlockedRewardId != null || card.status == "reward_unlocked"
+            isOneStampAway(card.stampCount, card.threshold, unlocked)
+        }
+        val isPreviewQr = state.session == null
+        val focusedCard = qrModalCardId?.let { id -> activeCards.firstOrNull { it.id == id } } ?: oneAwayCard
+        val focusedIsOneAway = focusedCard != null && isOneStampAway(
+            focusedCard.stampCount,
+            focusedCard.threshold,
+            focusedCard.unlockedRewardId != null || focusedCard.status == "reward_unlocked",
+        )
+        CustomerQrDialog(
+            userId = state.session?.userId ?: "00000000-0000-0000-0000-000000000000",
+            qrState = state.customer.qrToken,
+            highlightedRewardTitle = if (!isPreviewQr && focusedIsOneAway) focusedCard?.rewardTitle else null,
+            highlightedShopName = if (isPreviewQr) null else focusedCard?.businessName,
+            isPreview = isPreviewQr,
+            onRequestFreshToken = onRequestQrToken,
+            onDismiss = {
+                showQrModal = false
+                onClearQrToken()
+                if (!isPreviewQr) {
+                    onRefreshCards()
+                    onRefreshStreaks()
+                }
+            },
+        )
+    }
+
     if (showStreakDialog) {
         StreakDetailsDialog(
             streaks = state.customer.streaks,
@@ -611,12 +863,15 @@ private fun CustomerTabsScaffold(
             onDismiss = { showStreakDialog = false },
         )
     }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OwnerTabsScaffold(
     state: AppUiState,
+    darkTheme: Boolean,
+    onToggleTheme: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onRegisterBusiness: (String, String, String, String, String, String) -> Unit,
     onUpdateBusiness: (String, String, String, String, String, String) -> Unit,
@@ -645,6 +900,7 @@ private fun OwnerTabsScaffold(
     onSignOut: () -> Unit,
 ) {
     var showQrScanner by rememberSaveable { mutableStateOf(false) }
+    var showOwnerHelp by rememberSaveable { mutableStateOf(false) }
 
     if (showQrScanner) {
         val shopName = state.owner.assignedShopName.ifBlank {
@@ -667,6 +923,8 @@ private fun OwnerTabsScaffold(
     if (state.owner.isCashierMode) {
         CashierModeScaffold(
             state = state,
+            darkTheme = darkTheme,
+            onToggleTheme = onToggleTheme,
             onRefresh = onRefresh,
             onApproveRequest = onApproveRequest,
             onRejectRequest = onRejectRequest,
@@ -687,13 +945,41 @@ private fun OwnerTabsScaffold(
     )
     val coroutineScope = rememberCoroutineScope()
     val currentTab = OwnerTab.entries[pagerState.currentPage]
+
+    AnimatedContent(
+        targetState = showOwnerHelp,
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 })
+                    .togetherWith(fadeOut(tween(180, easing = FastOutSlowInEasing)))
+            } else {
+                fadeIn(tween(220, easing = FastOutSlowInEasing))
+                    .togetherWith(
+                        fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 },
+                    )
+            }
+        },
+        label = "owner_help_transition",
+    ) { helpVisible ->
+        if (helpVisible) {
+            HelpScreen(
+                role = HelpRole.OWNER,
+                onBack = { showOwnerHelp = false },
+            )
+            return@AnimatedContent
+        }
     val pendingBadgeCount = state.owner.pendingRequests.size +
         state.owner.streakRequests.size +
         state.owner.unlockedRewards.size
 
     BackHandler(enabled = currentTab != OwnerTab.DASHBOARD) {
         coroutineScope.launch {
-            pagerState.animateScrollToPage(OwnerTab.DASHBOARD.ordinal)
+            pagerState.animateScrollToPage(
+                OwnerTab.DASHBOARD.ordinal,
+                animationSpec = PremiumTabScrollSpec,
+            )
         }
     }
 
@@ -705,67 +991,114 @@ private fun OwnerTabsScaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 TopAppBar(
-                    title = { Text(text = stringResource(currentTab.labelRes)) },
+                    title = {
+                        AnimatedContent(
+                            targetState = currentTab,
+                            transitionSpec = {
+                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 3 })
+                                    .togetherWith(
+                                        fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                            slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 4 },
+                                    )
+                            },
+                            label = "owner_topbar_title",
+                        ) { tab ->
+                            Column {
+                                Text(
+                                    text = stringResource(tab.labelRes),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                val bizName = state.owner.business?.name
+                                if (!bizName.isNullOrBlank() && tab == OwnerTab.DASHBOARD) {
+                                    Text(
+                                        text = bizName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.extraColors.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    actions = {
+                        TopBarGlassAction(
+                            icon = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = "How it works",
+                            onClick = { showOwnerHelp = true },
+                            testTag = "owner_help_button",
+                        )
+                        TopBarGlassAction(
+                            icon = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                            contentDescription = if (darkTheme) "Switch to light mode" else "Switch to dark mode",
+                            onClick = { onToggleTheme(!darkTheme) },
+                            testTag = "owner_theme_toggle_button",
+                            modifier = Modifier.padding(end = 6.dp),
+                        )
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        actionIconContentColor = MaterialTheme.colorScheme.onBackground,
                     ),
                 )
             },
+            floatingActionButton = {
+                AnimatedVisibility(
+                    visible = state.session != null,
+                    enter = fadeIn(tween(200)) +
+                        scaleIn(
+                            initialScale = 0.82f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        ),
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f, animationSpec = tween(140)),
+                ) {
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            onResetQrScan()
+                            showQrScanner = true
+                        },
+                        shape = RoundedCornerShape(50),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.QrCodeScanner,
+                                contentDescription = null,
+                            )
+                        },
+                        text = { Text(text = "Scan QR") },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.testTag("owner_fab_scan_qr"),
+                    )
+                }
+            },
             bottomBar = {
                 if (!useRail) {
-                    androidx.compose.foundation.layout.Column {
-                        HorizontalDivider(color = MaterialTheme.extraColors.border)
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
-                        ) {
-                            OwnerTab.entries.forEach { tab ->
-                                val selected = tab == currentTab
-                                val label = stringResource(tab.labelRes)
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        coroutineScope.launch {
-                                            pagerState.animateScrollToPage(tab.ordinal)
-                                        }
-                                    },
-                                    icon = {
-                                        if (tab == OwnerTab.REQUESTS && pendingBadgeCount > 0) {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge {
-                                                        Text(
-                                                            text = if (pendingBadgeCount > 9) "9+" else pendingBadgeCount.toString(),
-                                                        )
-                                                    }
-                                                },
-                                            ) {
-                                                Icon(tab.icon, contentDescription = label)
-                                            }
-                                        } else {
-                                            Icon(tab.icon, contentDescription = label)
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.extraColors.muted,
-                                        unselectedTextColor = MaterialTheme.extraColors.muted,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    ),
-                                    modifier = Modifier.testTag(tab.testTag),
+                    val navItems = OwnerTab.entries.map { tab ->
+                        PremiumNavItem(
+                            label = stringResource(tab.labelRes),
+                            icon = tab.icon,
+                            testTag = tab.testTag,
+                            badgeCount = if (tab == OwnerTab.REQUESTS) pendingBadgeCount else 0,
+                        )
+                    }
+                    StampMateFloatingBottomBar(
+                        items = navItems,
+                        pagerState = pagerState,
+                        onSelect = { targetPage ->
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(
+                                    targetPage,
+                                    animationSpec = PremiumTabScrollSpec,
                                 )
                             }
-                        }
-                    }
+                        },
+                    )
                 }
             },
         ) { innerPadding ->
@@ -785,7 +1118,10 @@ private fun OwnerTabsScaffold(
                                 selected = selected,
                                 onClick = {
                                     coroutineScope.launch {
-                                        pagerState.animateScrollToPage(tab.ordinal)
+                                        pagerState.animateScrollToPage(
+                                            tab.ordinal,
+                                            animationSpec = PremiumTabScrollSpec,
+                                        )
                                     }
                                 },
                                 icon = {
@@ -823,76 +1159,92 @@ private fun OwnerTabsScaffold(
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     HorizontalPager(
                         state = pagerState,
+                        beyondViewportPageCount = 1,
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("owner_tabs_pager"),
                     ) { page ->
-                        when (OwnerTab.entries[page]) {
-                            OwnerTab.DASHBOARD -> OwnerDashboardScreen(
-                                session = state.session,
-                                ownerState = state.owner,
-                                onRefresh = onRefresh,
-                                onOpenRequests = {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(OwnerTab.REQUESTS.ordinal)
-                                    }
-                                },
-                                onOpenQrScanner = {
-                                    onResetQrScan()
-                                    showQrScanner = true
-                                },
-                            )
-                            OwnerTab.REQUESTS -> OwnerRequestsScreen(
-                                session = state.session,
-                                ownerState = state.owner,
-                                onRefresh = onRefresh,
-                                onApprove = onApproveRequest,
-                                onReject = onRejectRequest,
-                                onReverseApproval = onReverseApproval,
-                                onApproveStreak = onApproveStreakRequest,
-                                onRejectStreak = onRejectStreakRequest,
-                                onRedeem = onRedeemReward,
-                                onOpenQrScanner = {
-                                    onResetQrScan()
-                                    showQrScanner = true
-                                },
-                            )
-                            OwnerTab.CUSTOMERS -> OwnerCustomersScreen(
-                                session = state.session,
-                                ownerState = state.owner,
-                                onRefresh = onRefresh,
-                                onSendInactiveReminders = onSendInactiveReminders,
-                            )
-                            OwnerTab.PROGRAM -> OwnerProgramScreen(
-                                session = state.session,
-                                ownerState = state.owner,
-                                onRefresh = onRefresh,
-                                onSaveProgram = onSaveProgram,
-                                onUpdateCooldown = onUpdateCooldown,
-                                onUpdateReferralBonusEnabled = onUpdateReferralBonusEnabled,
-                                onCreateOffer = onCreateOffer,
-                                onToggleOffer = onToggleOffer,
-                                onDeleteOffer = onDeleteOffer,
-                                onClearMessages = onClearMessages,
-                            )
-                            OwnerTab.PROFILE -> OwnerProfileScreen(
-                                session = state.session,
-                                ownerState = state.owner,
-                                onRefresh = onRefresh,
-                                onRegisterBusiness = onRegisterBusiness,
-                                onUpdateBusiness = onUpdateBusiness,
-                                onUpdateBusinessSettings = onUpdateBusinessSettings,
-                                onAddCashier = onAddCashier,
-                                onToggleCashier = onToggleCashier,
-                                onRemoveCashier = onRemoveCashier,
-                                onLeavePreview = onLeavePreview,
-                                onSignOut = onSignOut,
-                            )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .premiumPagerTransition(pagerState, page),
+                        ) {
+                            when (OwnerTab.entries[page]) {
+                                OwnerTab.DASHBOARD -> OwnerDashboardScreen(
+                                    session = state.session,
+                                    ownerState = state.owner,
+                                    onRefresh = onRefresh,
+                                    onOpenRequests = {
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(
+                                                OwnerTab.REQUESTS.ordinal,
+                                                animationSpec = PremiumTabScrollSpec,
+                                            )
+                                        }
+                                    },
+                                    onOpenQrScanner = {
+                                        onResetQrScan()
+                                        showQrScanner = true
+                                    },
+                                )
+                                OwnerTab.REQUESTS -> OwnerRequestsScreen(
+                                    session = state.session,
+                                    ownerState = state.owner,
+                                    onRefresh = onRefresh,
+                                    onApprove = onApproveRequest,
+                                    onReject = onRejectRequest,
+                                    onReverseApproval = onReverseApproval,
+                                    onApproveStreak = onApproveStreakRequest,
+                                    onRejectStreak = onRejectStreakRequest,
+                                    onRedeem = onRedeemReward,
+                                    onOpenQrScanner = {
+                                        onResetQrScan()
+                                        showQrScanner = true
+                                    },
+                                )
+                                OwnerTab.CUSTOMERS -> OwnerCustomersScreen(
+                                    session = state.session,
+                                    ownerState = state.owner,
+                                    onRefresh = onRefresh,
+                                    onSendInactiveReminders = onSendInactiveReminders,
+                                    onOpenHelp = { showOwnerHelp = true },
+                                )
+                                OwnerTab.PROGRAM -> OwnerProgramScreen(
+                                    session = state.session,
+                                    ownerState = state.owner,
+                                    onRefresh = onRefresh,
+                                    onSaveProgram = onSaveProgram,
+                                    onUpdateCooldown = onUpdateCooldown,
+                                    onUpdateReferralBonusEnabled = onUpdateReferralBonusEnabled,
+                                    onCreateOffer = onCreateOffer,
+                                    onToggleOffer = onToggleOffer,
+                                    onDeleteOffer = onDeleteOffer,
+                                    onOpenHelp = { showOwnerHelp = true },
+                                    onClearMessages = onClearMessages,
+                                )
+                                OwnerTab.PROFILE -> OwnerProfileScreen(
+                                    session = state.session,
+                                    ownerState = state.owner,
+                                    onRefresh = onRefresh,
+                                    onRegisterBusiness = onRegisterBusiness,
+                                    onUpdateBusiness = onUpdateBusiness,
+                                    onUpdateBusinessSettings = onUpdateBusinessSettings,
+                                    onAddCashier = onAddCashier,
+                                    onToggleCashier = onToggleCashier,
+                                    onRemoveCashier = onRemoveCashier,
+                                    onLeavePreview = onLeavePreview,
+                                    onSignOut = onSignOut,
+                                    onOpenHelp = { showOwnerHelp = true },
+                                    darkTheme = darkTheme,
+                                    onToggleTheme = onToggleTheme,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
     }
 }
 
@@ -900,6 +1252,8 @@ private fun OwnerTabsScaffold(
 @Composable
 private fun CashierModeScaffold(
     state: AppUiState,
+    darkTheme: Boolean,
+    onToggleTheme: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onApproveRequest: (String, Double?, Int) -> Unit,
     onRejectRequest: (String, String?) -> Unit,
@@ -908,6 +1262,33 @@ private fun CashierModeScaffold(
     onOpenQrScanner: () -> Unit,
     onSignOut: () -> Unit,
 ) {
+    var showCashierHelp by rememberSaveable { mutableStateOf(false) }
+
+    AnimatedContent(
+        targetState = showCashierHelp,
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { it / 4 })
+                    .togetherWith(fadeOut(tween(180, easing = FastOutSlowInEasing)))
+            } else {
+                fadeIn(tween(220, easing = FastOutSlowInEasing))
+                    .togetherWith(
+                        fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                            slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 },
+                    )
+            }
+        },
+        label = "cashier_help_transition",
+    ) { helpVisible ->
+        if (helpVisible) {
+            HelpScreen(
+                role = HelpRole.CASHIER,
+                onBack = { showCashierHelp = false },
+            )
+            return@AnimatedContent
+        }
+
     val shopName = state.owner.assignedShopName.ifBlank {
         state.owner.business?.name.orEmpty()
     }.ifBlank { "Shop" }
@@ -928,6 +1309,18 @@ private fun CashierModeScaffold(
                         )
                     },
                     actions = {
+                        TopBarGlassAction(
+                            icon = Icons.AutoMirrored.Filled.HelpOutline,
+                            contentDescription = "Cashier help",
+                            onClick = { showCashierHelp = true },
+                            testTag = "cashier_help_button",
+                        )
+                        TopBarGlassAction(
+                            icon = if (darkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                            contentDescription = if (darkTheme) "Switch to light mode" else "Switch to dark mode",
+                            onClick = { onToggleTheme(!darkTheme) },
+                            testTag = "cashier_theme_toggle_button",
+                        )
                         TextButton(
                             onClick = onSignOut,
                             modifier = Modifier.testTag("cashier_sign_out_button"),
@@ -951,6 +1344,23 @@ private fun CashierModeScaffold(
                     ),
                 )
                 HorizontalDivider(color = MaterialTheme.extraColors.border)
+            }
+        },
+        floatingActionButton = {
+            if (!state.owner.cashierAccessRevoked) {
+                ExtendedFloatingActionButton(
+                    onClick = onOpenQrScanner,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Filled.QrCodeScanner,
+                            contentDescription = null,
+                        )
+                    },
+                    text = { Text(text = "Scan QR") },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("cashier_fab_scan_qr"),
+                )
             }
         },
     ) { innerPadding ->
@@ -988,5 +1398,6 @@ private fun CashierModeScaffold(
                 modifier = Modifier.padding(innerPadding),
             )
         }
+    }
     }
 }

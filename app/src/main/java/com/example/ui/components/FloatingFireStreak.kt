@@ -3,9 +3,12 @@ package com.example.ui.components
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -34,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -50,6 +54,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.extraColors
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -190,6 +195,108 @@ fun AnimatedFireLogo(
 }
 
 /**
+ * Compact amber/orange gradient streak pill for the top-right app header
+ * with a soft glowing border and a subtle animated pulse on the flame icon.
+ */
+@Composable
+fun HeaderStreakPill(
+    streakCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val active = streakCount > 0
+    val pulseTransition = rememberInfiniteTransition(label = "header_streak_pulse")
+    val glowAlpha by pulseTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "header_streak_glow",
+    )
+    val flameScale by pulseTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "header_flame_scale",
+    )
+
+    val pillBg = if (active) {
+        MaterialTheme.extraColors.warningContainer
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val pillBorder = if (active) {
+        MaterialTheme.extraColors.warning.copy(alpha = glowAlpha)
+    } else {
+        MaterialTheme.extraColors.border
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = pillBg,
+        border = BorderStroke(
+            width = 1.dp,
+            color = pillBorder,
+        ),
+        shadowElevation = 0.dp,
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .semantics {
+                contentDescription = if (active) {
+                    "$streakCount day streak. Tap for details."
+                } else {
+                    "0 day streak. Tap to view streak rules."
+                }
+            }
+            .testTag("header_streak_pill"),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 2.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .scale(if (active) flameScale else 1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (active) {
+                        AnimatedFireLogo(
+                            size = 20.dp,
+                            modifier = Modifier,
+                        )
+                    } else {
+                        Text(
+                            text = "\uD83D\uDD25",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                Text(
+                    text = if (active) "$streakCount" else "0",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = if (active) MaterialTheme.extraColors.warning else MaterialTheme.extraColors.muted,
+                )
+            }
+        }
+    }
+}
+
+/**
  * Freely draggable floating burning-fire streak pill overlaid across EVERY customer tab.
  * Completely hidden when [streakCount] <= 0 so no fire appears after a 24h expiry.
  */
@@ -213,33 +320,53 @@ fun FloatingStreakOverlay(
         val padPx = with(density) { 12.dp.toPx() }
 
         if (!initialized && badgeSize.width > 0 && badgeSize.height > 0 && maxW > 0f && maxH > 0f) {
-            // Default position: top-right floating cleanly clear of content
-            offsetX = (maxW - badgeSize.width - padPx).coerceAtLeast(padPx)
-            offsetY = with(density) { 14.dp.toPx() }
+            // Default position: bottom-left clear of the top greeting bar and bottom-right FAB
+            offsetX = padPx
+            offsetY = (maxH - badgeSize.height - padPx - with(density) { 8.dp.toPx() }).coerceAtLeast(padPx)
             initialized = true
         }
 
         val clampedX = offsetX.coerceIn(padPx, (maxW - badgeSize.width - padPx).coerceAtLeast(padPx))
         val clampedY = offsetY.coerceIn(padPx, (maxH - badgeSize.height - padPx).coerceAtLeast(padPx))
+        val animatedX by animateFloatAsState(
+            targetValue = clampedX,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "streak_snap_x",
+        )
+        val animatedY by animateFloatAsState(
+            targetValue = clampedY,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "streak_snap_y",
+        )
 
         Surface(
             shape = RoundedCornerShape(50),
-            color = Color(0xEE1E1A16),
+            color = MaterialTheme.extraColors.warningContainer.copy(alpha = 0.96f),
             border = BorderStroke(
-                width = 1.5.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(Color(0xFFFF9E44), Color(0xFFE8925B)),
-                ),
+                width = 1.25.dp,
+                color = MaterialTheme.extraColors.warning.copy(alpha = 0.55f),
             ),
-            shadowElevation = 8.dp,
+            shadowElevation = 2.dp,
             modifier = Modifier
-                .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
+                .offset { IntOffset(animatedX.roundToInt(), animatedY.roundToInt()) }
                 .onSizeChanged { badgeSize = it }
                 .alpha(if (initialized) 1f else 0f)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(50))
                 .pointerInput(maxW, maxH, badgeSize) {
-                    detectDragGestures { change, dragAmount ->
+                    detectDragGestures(
+                        onDragEnd = {
+                            val upperX = (maxW - badgeSize.width - padPx).coerceAtLeast(padPx)
+                            val midX = (padPx + upperX) / 2f
+                            offsetX = if (offsetX >= midX) upperX else padPx
+                        },
+                    ) { change, dragAmount ->
                         change.consume()
                         val upperX = (maxW - badgeSize.width - padPx).coerceAtLeast(padPx)
                         val upperY = (maxH - badgeSize.height - padPx).coerceAtLeast(padPx)
@@ -255,24 +382,18 @@ fun FloatingStreakOverlay(
         ) {
             Row(
                 modifier = Modifier
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0x33FF7A24), Color(0x111E1A16)),
-                        )
-                    )
                     .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                AnimatedFireLogo(size = 28.dp)
+                AnimatedFireLogo(size = 26.dp)
                 Text(
                     text = streakCount.toString(),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
                     ),
-                    color = Color(0xFFFFD166),
+                    color = MaterialTheme.extraColors.warning,
                 )
             }
         }

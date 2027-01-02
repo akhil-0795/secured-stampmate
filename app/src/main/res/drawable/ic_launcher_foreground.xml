@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/logo_terracotta_monogram_1798707148755"
+        android:drawable="@drawable/img_stampmate_logo_1798890797892"
         android:gravity="center" />
 </layer-list>

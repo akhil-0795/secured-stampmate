@@ -39,6 +39,7 @@ import com.example.domain.buildShopQrUri
 import com.example.domain.formatCooldownLabel
 import com.example.domain.isValidThreshold
 import com.example.ui.OwnerUiState
+import com.example.ui.components.AppearanceCard
 import com.example.ui.components.GmailInviteCard
 import com.example.ui.components.OwnerOffersManagerSection
 import com.example.ui.components.QrCodeImage
@@ -65,6 +66,7 @@ fun OwnerProgramScreen(
     onCreateOffer: (String, String, String?, String?, String?) -> Unit = { _, _, _, _, _ -> },
     onToggleOffer: (String, Boolean) -> Unit = { _, _ -> },
     onDeleteOffer: (String) -> Unit = {},
+    onOpenHelp: (() -> Unit)? = null,
     onClearMessages: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -160,6 +162,7 @@ fun OwnerProgramScreen(
             StampMateButton(
                 label = stringResource(if (ownerState.saving) R.string.program_saving else R.string.program_save),
                 enabled = !ownerState.saving && thresholdValid && rewardValid && spendValid,
+                loading = ownerState.saving,
                 onClick = {
                     if (count != null && thresholdValid && rewardValid && spendValid) {
                         onSaveProgram(ruleType, count, reward, if (ruleType == "spend") spendAmount else null)
@@ -192,7 +195,7 @@ fun OwnerProgramScreen(
             StampMateTitle(text = "Request cooldown")
             StampMateCard {
                 StampMateBody(
-                    text = "Set the minimum wait between approved stamp or streak requests from the same customer. Total stamps and completed cards are never capped.",
+                    text = "Minimum wait between approved requests from the same customer.",
                     muted = true,
                 )
                 FlowRow(
@@ -221,6 +224,7 @@ fun OwnerProgramScreen(
                 StampMateButton(
                     label = if (ownerState.saving) stringResource(R.string.program_saving) else "Save cooldown",
                     enabled = !ownerState.saving && selectedCooldown != business.requestCooldownMinutes,
+                    loading = ownerState.saving,
                     onClick = { onUpdateCooldown(selectedCooldown) },
                     testTag = "save_cooldown_button",
                 )
@@ -243,7 +247,7 @@ fun OwnerProgramScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         StampMateBody(
-                            text = "When an invited friend completes their first real paid stamp, only the referrer earns +1 bonus stamp. The strict 4/month cap protects shop margins; self-referrals and duplicate codes are blocked server-side.",
+                            text = "Awards +1 to the referrer after a friend's first approved stamp (max 4/month).",
                             muted = true,
                         )
                     }
@@ -284,6 +288,9 @@ fun OwnerProfileScreen(
     onRemoveCashier: (String) -> Unit = {},
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
+    onOpenHelp: (() -> Unit)? = null,
+    darkTheme: Boolean = true,
+    onToggleTheme: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -334,6 +341,17 @@ fun OwnerProfileScreen(
     if (session == null) {
         StampMateScreen(modifier = modifier) {
             StampMateCard { StampMateBody(text = stringResource(R.string.owner_preview_note)) }
+            AppearanceCard(
+                darkTheme = darkTheme,
+                onToggleTheme = onToggleTheme,
+            )
+            if (onOpenHelp != null) {
+                HelpEntryCard(
+                    subtitle = "QR scanning, offers, cooldowns & staff rules",
+                    onClick = onOpenHelp,
+                    testTag = "owner_profile_help_button_preview",
+                )
+            }
             StampMateButton(
                 label = stringResource(R.string.leave_preview),
                 secondary = true,
@@ -378,7 +396,7 @@ fun OwnerProfileScreen(
             StampMateCard {
                 StampMateTitle(text = "Shop QR Code")
                 StampMateBody(
-                    text = "Ask customers to scan this code with StampMate to request a stamp. You still approve every purchase.",
+                    text = "Display at the counter so customers can request stamps.",
                     muted = true,
                 )
                 QrCodeImage(
@@ -439,6 +457,7 @@ fun OwnerProfileScreen(
                 StampMateButton(
                     label = if (ownerState.saving) stringResource(R.string.program_saving) else "Save reminder threshold",
                     enabled = !ownerState.saving && daysValid,
+                    loading = ownerState.saving,
                     onClick = {
                         if (parsedDays != null && daysValid) {
                             onUpdateBusinessSettings(parsedDays, null, null)
@@ -455,6 +474,7 @@ fun OwnerProfileScreen(
                     onAddCashier = onAddCashier,
                     onToggleCashier = onToggleCashier,
                     onRemoveCashier = onRemoveCashier,
+                    onOpenHelp = onOpenHelp,
                 )
             }
         } else {
@@ -518,6 +538,7 @@ fun OwnerProfileScreen(
                     else -> "Save changes"
                 },
                 enabled = !ownerState.saving,
+                loading = ownerState.saving,
                 onClick = {
                     if (business == null) {
                         onRegisterBusiness(name, description, address, category, phone, operatingHours)
@@ -538,6 +559,19 @@ fun OwnerProfileScreen(
 
         if (ownerState.error != null) StampMateCard { StampMateBody(text = ownerState.error) }
         if (ownerState.message != null) StatusBadge(text = ownerState.message, positive = true)
+
+        AppearanceCard(
+            darkTheme = darkTheme,
+            onToggleTheme = onToggleTheme,
+        )
+
+        if (onOpenHelp != null) {
+            HelpEntryCard(
+                subtitle = "QR scanning, offers, cooldowns & staff rules",
+                onClick = onOpenHelp,
+                testTag = "owner_profile_help_button",
+            )
+        }
 
         GmailInviteCard(
             shopName = business?.name?.takeIf { it.isNotBlank() },

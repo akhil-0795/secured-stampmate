@@ -88,7 +88,7 @@ fun AuthScreen(
                 modifier = Modifier.size(54.dp),
             ) {
                 Image(
-                    painter = painterResource(R.drawable.logo_terracotta_monogram_1798707148755),
+                    painter = painterResource(R.drawable.img_stampmate_logo_1798890797892),
                     contentDescription = stringResource(R.string.cd_app_logo),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(54.dp),
@@ -195,6 +195,7 @@ fun AuthScreen(
             StampMateButton(
                 label = if (state.loading) stringResource(R.string.auth_please_wait) else actionLabel,
                 enabled = !state.loading,
+                loading = state.loading,
                 onClick = {
                     onSubmit(AuthFields(name = name, email = email, password = password))
                 },
