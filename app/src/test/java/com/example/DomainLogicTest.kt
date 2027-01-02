@@ -47,6 +47,8 @@ import com.example.domain.parseRotatingCustomerQr
 import com.example.domain.parseShopQr
 import com.example.domain.resolveEffectiveStreak
 import com.example.domain.resolveStaffAccess
+import com.example.domain.WalletCardInput
+import com.example.domain.buildCustomerWalletSummary
 import com.example.domain.shouldRefreshQrToken
 import com.example.domain.validateAuth
 import com.example.domain.validateReferralApply
@@ -741,6 +743,33 @@ class DomainLogicTest {
             "Could not verify QR code \u2014 ask customer to refresh.",
             mapQrScanErrorMessage("   "),
         )
+    }
+
+    @Test
+    fun customerWalletSummaryShowsExactZerosAndRanksOwnedCards() {
+        val empty = buildCustomerWalletSummary(emptyList())
+        assertEquals(0, empty.totalStamps)
+        assertEquals(0, empty.activeCardsCount)
+        assertEquals(0, empty.rewardsReadyCount)
+        assertEquals(0, empty.redeemedCount)
+        assertTrue(empty.items.isEmpty())
+
+        val summary = buildCustomerWalletSummary(
+            listOf(
+                WalletCardInput("c1", "Corner Chai", stampCount = 2, threshold = 5, rewardTitle = "Free chai", status = "active", hasUnlockedReward = false),
+                WalletCardInput("c2", "Bakery Hub", stampCount = 4, threshold = 4, rewardTitle = "Free puff", status = "reward_unlocked", hasUnlockedReward = true),
+                WalletCardInput("c3", "Juice Bar", stampCount = -1, threshold = 0, rewardTitle = "Free juice", status = "active", hasUnlockedReward = false),
+                WalletCardInput("c4", "Old Cafe", stampCount = 6, threshold = 6, rewardTitle = "Free coffee", status = "completed", hasUnlockedReward = false),
+            ),
+        )
+        assertEquals(12, summary.totalStamps) // 2 + 4 + 0 + 6
+        assertEquals(3, summary.activeCardsCount)
+        assertEquals(1, summary.rewardsReadyCount)
+        assertEquals(1, summary.redeemedCount)
+        assertEquals(listOf("c2", "c1", "c3"), summary.items.map { it.id })
+        assertTrue(summary.items.first().isRewardReady)
+        assertEquals(1, summary.items.last().threshold) // clamped from 0
+        assertEquals(0, summary.items.last().stampCount) // clamped from -1
     }
 
     private fun assertThrowsIllegalArg(block: () -> Unit) {

@@ -39,6 +39,7 @@ import com.example.domain.buildShopQrUri
 import com.example.domain.formatCooldownLabel
 import com.example.domain.isValidThreshold
 import com.example.ui.OwnerUiState
+import com.example.ui.components.GmailInviteCard
 import com.example.ui.components.OwnerOffersManagerSection
 import com.example.ui.components.QrCodeImage
 import com.example.ui.components.StampCard
@@ -537,6 +538,10 @@ fun OwnerProfileScreen(
 
         if (ownerState.error != null) StampMateCard { StampMateBody(text = ownerState.error) }
         if (ownerState.message != null) StatusBadge(text = ownerState.message, positive = true)
+
+        GmailInviteCard(
+            shopName = business?.name?.takeIf { it.isNotBlank() },
+        )
 
         StampMateButton(
             label = stringResource(R.string.sign_out),

@@ -2,8 +2,6 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -11,6 +9,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -49,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -294,7 +297,12 @@ private fun CustomerTabsScaffold(
     onLeavePreview: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    var currentTab by rememberSaveable { mutableStateOf(CustomerTab.CARDS) }
+    val pagerState = rememberPagerState(
+        initialPage = CustomerTab.CARDS.ordinal,
+        pageCount = { CustomerTab.entries.size },
+    )
+    val coroutineScope = rememberCoroutineScope()
+    val currentTab = CustomerTab.entries[pagerState.currentPage]
     var showNotifications by rememberSaveable { mutableStateOf(false) }
     var showStreakDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -305,7 +313,13 @@ private fun CustomerTabsScaffold(
     }
 
     BackHandler(enabled = showNotifications || currentTab != CustomerTab.CARDS) {
-        if (showNotifications) showNotifications = false else currentTab = CustomerTab.CARDS
+        if (showNotifications) {
+            showNotifications = false
+        } else {
+            coroutineScope.launch {
+                pagerState.animateScrollToPage(CustomerTab.CARDS.ordinal)
+            }
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -382,7 +396,11 @@ private fun CustomerTabsScaffold(
                                 if (tab == CustomerTab.SCAN) {
                                     NavigationBarItem(
                                         selected = selected,
-                                        onClick = { currentTab = tab },
+                                        onClick = {
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(tab.ordinal)
+                                            }
+                                        },
                                         icon = {
                                             androidx.compose.material3.Surface(
                                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
@@ -418,7 +436,11 @@ private fun CustomerTabsScaffold(
                                 } else {
                                     NavigationBarItem(
                                         selected = selected,
-                                        onClick = { currentTab = tab },
+                                        onClick = {
+                                            coroutineScope.launch {
+                                                pagerState.animateScrollToPage(tab.ordinal)
+                                            }
+                                        },
                                         icon = { Icon(tab.icon, contentDescription = label) },
                                         label = {
                                             Text(
@@ -457,7 +479,11 @@ private fun CustomerTabsScaffold(
                             val label = stringResource(tab.labelRes)
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { currentTab = tab },
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(tab.ordinal)
+                                    }
+                                },
                                 icon = { Icon(tab.icon, contentDescription = label) },
                                 label = { Text(label) },
                                 colors = NavigationRailItemDefaults.colors(
@@ -475,66 +501,85 @@ private fun CustomerTabsScaffold(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    Crossfade(
-                        targetState = if (showNotifications) null else currentTab,
-                        animationSpec = tween(durationMillis = 150),
-                        label = "customer_tab_transition",
-                    ) { tab ->
-                        when (tab) {
-                            null -> CustomerNotificationsScreen(
-                                session = state.session,
-                                state = state.customer,
-                                onRefresh = onRefreshNotifications,
-                                onMarkRead = onMarkNotificationRead,
-                                onMarkAllRead = onMarkAllNotificationsRead,
-                                onBack = { showNotifications = false },
-                            )
-                            CustomerTab.CARDS -> CustomerCardsScreen(
-                                session = state.session,
-                                state = state.customer,
-                                onRefresh = {
-                                    onRefreshCards()
-                                    onRefreshStreaks()
-                                    onRefreshOffers()
-                                    onRefreshReferral()
-                                },
-                                onRequestStreak = onRequestStreak,
-                                onRestoreStreak = onRestoreStreak,
-                                onDismissReferralBanner = onDismissReferralBanner,
-                                onRequestQrToken = onRequestQrToken,
-                                onClearQrToken = onClearQrToken,
-                            )
-                            CustomerTab.DISCOVER -> CustomerDiscoverScreen(
-                                state = state.customer,
-                                onRefresh = {
-                                    onRefreshShops()
-                                    onRefreshOffers()
-                                },
-                                onLocationUpdated = onLocationUpdated,
-                            )
-                            CustomerTab.SCAN -> CustomerScanScreen(
-                                state = state.customer,
-                                onValidShopScanned = onValidShopScanned,
-                                onClearScanFeedback = onClearScanFeedback,
-                            )
-                            CustomerTab.HISTORY -> CustomerHistoryScreen(
-                                session = state.session,
-                                state = state.customer,
-                                onRefresh = onRefreshHistory,
-                            )
-                            CustomerTab.PROFILE -> CustomerProfileScreen(
-                                session = state.session,
-                                state = state.customer,
-                                onRefreshPreferences = onRefreshPreferences,
-                                onUpdatePreferences = onUpdatePreferences,
-                                onLocationGranted = onLocationUpdated,
-                                onOpenNotifications = { showNotifications = true },
-                                onSelectReferralShop = onSelectReferralShop,
-                                onApplyReferralCode = onApplyReferralCode,
-                                onClearReferralFeedback = onClearReferralFeedback,
-                                onLeavePreview = onLeavePreview,
-                                onSignOut = onSignOut,
-                            )
+                    if (showNotifications) {
+                        CustomerNotificationsScreen(
+                            session = state.session,
+                            state = state.customer,
+                            onRefresh = onRefreshNotifications,
+                            onMarkRead = onMarkNotificationRead,
+                            onMarkAllRead = onMarkAllNotificationsRead,
+                            onBack = { showNotifications = false },
+                        )
+                    } else {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("customer_tabs_pager"),
+                        ) { page ->
+                            when (CustomerTab.entries[page]) {
+                                CustomerTab.CARDS -> CustomerCardsScreen(
+                                    session = state.session,
+                                    state = state.customer,
+                                    onRefresh = {
+                                        onRefreshCards()
+                                        onRefreshStreaks()
+                                        onRefreshOffers()
+                                        onRefreshReferral()
+                                    },
+                                    onRequestStreak = onRequestStreak,
+                                    onRestoreStreak = onRestoreStreak,
+                                    onDismissReferralBanner = onDismissReferralBanner,
+                                    onRequestQrToken = onRequestQrToken,
+                                    onClearQrToken = onClearQrToken,
+                                )
+                                CustomerTab.DISCOVER -> CustomerDiscoverScreen(
+                                    state = state.customer,
+                                    onRefresh = {
+                                        onRefreshShops()
+                                        onRefreshOffers()
+                                    },
+                                    onLocationUpdated = onLocationUpdated,
+                                )
+                                CustomerTab.SCAN -> {
+                                    if (pagerState.currentPage == CustomerTab.SCAN.ordinal) {
+                                        CustomerScanScreen(
+                                            state = state.customer,
+                                            onValidShopScanned = onValidShopScanned,
+                                            onClearScanFeedback = onClearScanFeedback,
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.QrCode2,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.extraColors.muted,
+                                            )
+                                        }
+                                    }
+                                }
+                                CustomerTab.HISTORY -> CustomerHistoryScreen(
+                                    session = state.session,
+                                    state = state.customer,
+                                    onRefresh = onRefreshHistory,
+                                )
+                                CustomerTab.PROFILE -> CustomerProfileScreen(
+                                    session = state.session,
+                                    state = state.customer,
+                                    onRefreshPreferences = onRefreshPreferences,
+                                    onUpdatePreferences = onUpdatePreferences,
+                                    onLocationGranted = onLocationUpdated,
+                                    onOpenNotifications = { showNotifications = true },
+                                    onSelectReferralShop = onSelectReferralShop,
+                                    onApplyReferralCode = onApplyReferralCode,
+                                    onClearReferralFeedback = onClearReferralFeedback,
+                                    onLeavePreview = onLeavePreview,
+                                    onSignOut = onSignOut,
+                                )
+                            }
                         }
                     }
 
@@ -636,13 +681,20 @@ private fun OwnerTabsScaffold(
         return
     }
 
-    var currentTab by rememberSaveable { mutableStateOf(OwnerTab.DASHBOARD) }
+    val pagerState = rememberPagerState(
+        initialPage = OwnerTab.DASHBOARD.ordinal,
+        pageCount = { OwnerTab.entries.size },
+    )
+    val coroutineScope = rememberCoroutineScope()
+    val currentTab = OwnerTab.entries[pagerState.currentPage]
     val pendingBadgeCount = state.owner.pendingRequests.size +
         state.owner.streakRequests.size +
         state.owner.unlockedRewards.size
 
     BackHandler(enabled = currentTab != OwnerTab.DASHBOARD) {
-        currentTab = OwnerTab.DASHBOARD
+        coroutineScope.launch {
+            pagerState.animateScrollToPage(OwnerTab.DASHBOARD.ordinal)
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -673,7 +725,11 @@ private fun OwnerTabsScaffold(
                                 val label = stringResource(tab.labelRes)
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { currentTab = tab },
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            pagerState.animateScrollToPage(tab.ordinal)
+                                        }
+                                    },
                                     icon = {
                                         if (tab == OwnerTab.REQUESTS && pendingBadgeCount > 0) {
                                             BadgedBox(
@@ -727,7 +783,11 @@ private fun OwnerTabsScaffold(
                             val label = stringResource(tab.labelRes)
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { currentTab = tab },
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(tab.ordinal)
+                                    }
+                                },
                                 icon = {
                                     if (tab == OwnerTab.REQUESTS && pendingBadgeCount > 0) {
                                         BadgedBox(
@@ -761,17 +821,22 @@ private fun OwnerTabsScaffold(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    Crossfade(
-                        targetState = currentTab,
-                        animationSpec = tween(durationMillis = 150),
-                        label = "owner_tab_transition",
-                    ) { tab ->
-                        when (tab) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("owner_tabs_pager"),
+                    ) { page ->
+                        when (OwnerTab.entries[page]) {
                             OwnerTab.DASHBOARD -> OwnerDashboardScreen(
                                 session = state.session,
                                 ownerState = state.owner,
                                 onRefresh = onRefresh,
-                                onOpenRequests = { currentTab = OwnerTab.REQUESTS },
+                                onOpenRequests = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(OwnerTab.REQUESTS.ordinal)
+                                    }
+                                },
                                 onOpenQrScanner = {
                                     onResetQrScan()
                                     showQrScanner = true

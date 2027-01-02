@@ -92,4 +92,11 @@
     <string name="cd_show_password">Show password</string>
     <string name="cd_hide_password">Hide password</string>
     <string name="cd_app_logo">StampMate ribbon icon</string>
+    <string name="auth_email_placeholder">yourname@gmail.com</string>
+    <string name="gmail_card_title">Share via Gmail</string>
+    <string name="gmail_card_subtitle">Send a pre-filled invite email with StampMate install steps.</string>
+    <string name="gmail_invite_button">Open Gmail template</string>
+    <string name="gmail_invite_subject">Try StampMate — digital loyalty cards</string>
+    <string name="gmail_invite_body">Hi,\n\nI\'m using StampMate for digital loyalty stamp cards at local shops.\n\nHow to install:\n1. Uninstall any older version of StampMate first.\n2. Download and tap app-debug.apk.\n3. Allow \"Install unknown apps\" if asked, and if Play Protect warns you tap More details → Install anyway.\n4. Sign up and show your live rotating QR code at the counter to earn stamps!\n\nSee you there!</string>
+    <string name="gmail_unavailable_message">No email app found on this phone. Install Gmail to send this template.</string>
 </resources>

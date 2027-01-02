@@ -60,9 +60,13 @@ import com.example.domain.haversineDistanceKm
 import com.example.domain.isOneStampAway
 import com.example.ui.CustomerUiState
 import com.example.ui.SimpleCoordinates
+import com.example.domain.WalletCardInput
+import com.example.domain.buildCustomerWalletSummary
 import com.example.ui.components.CustomerQrDialog
 import com.example.ui.components.CustomerStreakCard
+import com.example.ui.components.CustomerWalletCard
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GmailInviteCard
 import com.example.ui.components.InviteFriendCard
 import com.example.ui.components.MonogramAvatar
 import com.example.ui.components.ReferralBonusBanner
@@ -106,6 +110,24 @@ fun CustomerCardsScreen(
         isOneStampAway(card.stampCount, card.threshold, unlocked)
     }
 
+    val walletSummary = buildCustomerWalletSummary(
+        if (session == null) {
+            emptyList()
+        } else {
+            state.cards.map { card ->
+                WalletCardInput(
+                    id = card.id,
+                    shopName = card.businessName,
+                    stampCount = card.stampCount,
+                    threshold = card.threshold,
+                    rewardTitle = card.rewardTitle,
+                    status = card.status,
+                    hasUnlockedReward = card.unlockedRewardId != null,
+                )
+            }
+        },
+    )
+
     StampMateScreen(
         modifier = modifier,
         isRefreshing = session != null && state.loadingCards && state.cards.isNotEmpty(),
@@ -120,6 +142,18 @@ fun CustomerCardsScreen(
                 )
             }
         }
+
+        // Always-visible Stamp Wallet showing exact stamps, cards, rewards & what the customer owns (even at 0)
+        CustomerWalletCard(
+            wallet = walletSummary,
+            isSignedIn = session != null,
+            onCardClick = if (session != null) { cardId ->
+                qrModalCardId = cardId
+                showQrModal = true
+            } else {
+                null
+            },
+        )
 
         // Instant QR stamp card (Option 1: owner/cashier scans customer QR)
         StampMateCard(
@@ -844,6 +878,10 @@ fun CustomerProfileScreen(
                 onClearMessages = onClearReferralFeedback,
             )
         }
+
+        GmailInviteCard(
+            referralCode = if (session != null) state.referral.referralCode.takeIf { it.isNotBlank() } else null,
+        )
 
         CustomerPreferencesSection(
             session = session,

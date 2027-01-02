@@ -134,7 +134,7 @@ fun AuthScreen(
             StampMateField(
                 label = stringResource(R.string.auth_field_email),
                 value = email,
-                placeholder = "you@example.com",
+                placeholder = stringResource(R.string.auth_email_placeholder),
                 onValueChange = {
                     email = it
                     onClearFeedback()
